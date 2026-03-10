@@ -1,0 +1,55 @@
+export const API_ENDPOINTS = {
+  auth: {
+    login: "/auth/login",
+  },
+  dashboard: {
+    summary: "/reports/summary",
+  },
+  clients: {
+    list: "/clients",
+    create: "/clients",
+    byId: (id) => `/clients/${id}`,
+    status: (id) => `/clients/${id}/status`,
+    membershipStatus: (id) => `/clients/${id}/status`,
+    payments: (id) => `/clients/${id}/payments`,
+    rejoin: (id) => `/clients/${id}/rejoin`,
+    renew: (id) => `/clients/${id}/renew`,
+    freeze: (id) => `/clients/${id}/freeze`,
+    unfreeze: (id) => `/clients/${id}/unfreeze`,
+  },
+  programs: {
+    list: "/programs",
+    create: "/programs",
+    update: (id) => `/programs/${id}`,
+  },
+  payments: {
+    list: "/payments",
+    create: "/payments",
+    markPaid: (id) => `/payments/${id}/mark-paid`,
+    markPending: (id) => `/payments/${id}/mark-pending`,
+  },
+  attendance: {
+    list: "/attendance",
+    scan: "/attendance/scan",
+    today: "/attendance/today",
+  },
+  reports: {
+    summary: "/reports/summary",
+    export: (type) => `/reports/export/${type}`,
+  },
+  reminders: {
+    list: "/reminders",
+    whatsapp: "/reminders/whatsapp",
+  },
+  gyms: {
+    billingPolicy: (id) => `/gyms/${id}/billing-policy`,
+  },
+};
+
+export const PAYMENT_STATUSES = ["PAID", "PENDING", "OVERDUE"];
+export const PAYMENT_METHODS = ["CASH", "UPI", "CARD", "BANK_TRANSFER"];
+export const DURATION_TYPES = ["WEEKLY", "MONTHLY", "CUSTOM"];
+export const CLIENT_STATUSES = ["ACTIVE", "INACTIVE"];
+export const MEMBERSHIP_STATES = ["ACTIVE", "INACTIVE", "FROZEN", "RENEWAL_REQUIRED"];
+export const MEMBERSHIP_STATUSES = ["ACTIVE", "GRACE", "EXPIRED", "FROZEN", "BLOCKED"];
+export const ATTENDANCE_STATUSES = ["ACTIVE", "INACTIVE", "DORMANT"];

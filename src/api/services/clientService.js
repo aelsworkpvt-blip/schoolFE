@@ -1,0 +1,60 @@
+import { apiClient } from "../client";
+import { API_ENDPOINTS } from "../endpoints";
+import { extractList, extractPayload, extractTotal } from "../helpers";
+import { buildListParams } from "../query";
+import { buildClientPayload, normalizeClient } from "../adapters";
+import { isRetryableValidationError } from "../retry";
+
+export async function getClients(query) {
+  const response = await apiClient.get(API_ENDPOINTS.clients.list, {
+    params: buildListParams(query),
+  });
+  const payload = extractPayload(response);
+  const rows = extractList(payload).map(normalizeClient);
+  return {
+    rows,
+    total: extractTotal(payload, rows.length),
+  };
+}
+
+export async function getClientById(clientId) {
+  const response = await apiClient.get(API_ENDPOINTS.clients.byId(clientId));
+  return normalizeClient(extractPayload(response) || {});
+}
+
+export async function createClient(payload) {
+  try {
+    const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "legacy"));
+    return normalizeClient(extractPayload(response) || {});
+  } catch (error) {
+    if (!isRetryableValidationError(error)) {
+      throw error;
+    }
+    const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "modern"));
+    return normalizeClient(extractPayload(response) || {});
+  }
+}
+
+export async function updateClient(clientId, payload) {
+  try {
+    const response = await apiClient.put(
+      API_ENDPOINTS.clients.byId(clientId),
+      buildClientPayload(payload, "legacy")
+    );
+    return normalizeClient(extractPayload(response) || {});
+  } catch (error) {
+    if (!isRetryableValidationError(error)) {
+      throw error;
+    }
+    const response = await apiClient.put(
+      API_ENDPOINTS.clients.byId(clientId),
+      buildClientPayload(payload, "modern")
+    );
+    return normalizeClient(extractPayload(response) || {});
+  }
+}
+
+export async function updateClientStatus(clientId, status) {
+  const response = await apiClient.patch(API_ENDPOINTS.clients.status(clientId), { status });
+  return extractPayload(response);
+}
