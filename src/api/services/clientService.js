@@ -24,13 +24,13 @@ export async function getClientById(clientId) {
 
 export async function createClient(payload) {
   try {
-    const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "legacy"));
+    const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "modern"));
     return normalizeClient(extractPayload(response) || {});
   } catch (error) {
     if (!isRetryableValidationError(error)) {
       throw error;
     }
-    const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "modern"));
+    const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "legacy"));
     return normalizeClient(extractPayload(response) || {});
   }
 }
@@ -39,7 +39,7 @@ export async function updateClient(clientId, payload) {
   try {
     const response = await apiClient.put(
       API_ENDPOINTS.clients.byId(clientId),
-      buildClientPayload(payload, "legacy")
+      buildClientPayload(payload, "modern")
     );
     return normalizeClient(extractPayload(response) || {});
   } catch (error) {
@@ -48,7 +48,7 @@ export async function updateClient(clientId, payload) {
     }
     const response = await apiClient.put(
       API_ENDPOINTS.clients.byId(clientId),
-      buildClientPayload(payload, "modern")
+      buildClientPayload(payload, "legacy")
     );
     return normalizeClient(extractPayload(response) || {});
   }

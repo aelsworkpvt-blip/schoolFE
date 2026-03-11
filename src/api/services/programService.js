@@ -21,7 +21,7 @@ export async function createProgram(payload) {
   try {
     const response = await apiClient.post(
       API_ENDPOINTS.programs.create,
-      buildProgramPayload(payload, "legacy")
+      buildProgramPayload(payload, "modern")
     );
     return normalizeProgram(extractPayload(response) || {});
   } catch (error) {
@@ -30,7 +30,7 @@ export async function createProgram(payload) {
     }
     const response = await apiClient.post(
       API_ENDPOINTS.programs.create,
-      buildProgramPayload(payload, "modern")
+      buildProgramPayload(payload, "legacy")
     );
     return normalizeProgram(extractPayload(response) || {});
   }
@@ -40,7 +40,7 @@ export async function updateProgram(programId, payload) {
   try {
     const response = await apiClient.put(
       API_ENDPOINTS.programs.update(programId),
-      buildProgramPayload(payload, "legacy")
+      buildProgramPayload(payload, "modern")
     );
     return normalizeProgram(extractPayload(response) || {});
   } catch (error) {
@@ -49,7 +49,7 @@ export async function updateProgram(programId, payload) {
     }
     const response = await apiClient.put(
       API_ENDPOINTS.programs.update(programId),
-      buildProgramPayload(payload, "modern")
+      buildProgramPayload(payload, "legacy")
     );
     return normalizeProgram(extractPayload(response) || {});
   }

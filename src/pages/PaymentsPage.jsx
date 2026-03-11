@@ -224,6 +224,7 @@ function PaymentsPage() {
         const status = normalizePaymentStatus(row.status);
         if (status === "PAID") {
           acc.paidCount += 1;
+          acc.paidAmount += Number(row.amount || 0);
         } else if (status === "OVERDUE") {
           acc.overdueCount += 1;
           acc.overdueAmount += Number(row.amount || 0);
@@ -235,6 +236,7 @@ function PaymentsPage() {
       },
       {
         paidCount: 0,
+        paidAmount: 0,
         pendingCount: 0,
         overdueCount: 0,
         pendingAmount: 0,
@@ -530,64 +532,59 @@ function PaymentsPage() {
                 : "linear-gradient(140deg, rgba(122,102,255,0.08), rgba(82,199,255,0.08) 52%, rgba(255,255,255,0.95))",
           }}
         >
-          <Stack spacing={1.3}>
-            <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1}>
-              <Typography variant="subtitle1" fontWeight={700}>
-                Page Snapshot
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Showing {rows.length} records on this page
-              </Typography>
-            </Stack>
-            <Grid container spacing={1} sx={FORM_GRID_SX}>
-              <Grid item xs={12} sm={4}>
-                <Paper variant="outlined" sx={{ p: 1.1 }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Pending
-                    </Typography>
-                    <Chip size="small" label={String(pageSnapshot.pendingCount)} color="warning" />
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary">
-                    {formatCurrency(pageSnapshot.pendingAmount)}
+          <Grid container spacing={2}>
+            <Grid item xs={12} sm={4}>
+              <Paper
+                variant="outlined"
+                sx={{ p: 1.25, height: "100%", minHeight: 72, display: "flex", flexDirection: "column", justifyContent: "space-between" }}
+              >
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2" color="text.secondary">
+                    Pending
                   </Typography>
-                </Paper>
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <Paper variant="outlined" sx={{ p: 1.1 }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Overdue
-                    </Typography>
-                    <Chip size="small" label={String(pageSnapshot.overdueCount)} color="error" />
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary">
-                    {formatCurrency(pageSnapshot.overdueAmount)}
-                  </Typography>
-                </Paper>
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <Paper variant="outlined" sx={{ p: 1.1 }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" color="text.secondary">
-                      Paid
-                    </Typography>
-                    <Chip size="small" label={String(pageSnapshot.paidCount)} color="success" />
-                  </Stack>
-                  <Typography variant="caption" color="text.secondary">
-                    Ready records are hidden from Pay action.
-                  </Typography>
-                </Paper>
-              </Grid>
+                  <Chip size="small" label={String(pageSnapshot.pendingCount)} color="warning" />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {formatCurrency(pageSnapshot.pendingAmount)}
+                </Typography>
+              </Paper>
             </Grid>
-          </Stack>
+            <Grid item xs={12} sm={4}>
+              <Paper
+                variant="outlined"
+                sx={{ p: 1.25, height: "100%", minHeight: 72, display: "flex", flexDirection: "column", justifyContent: "space-between" }}
+              >
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2" color="text.secondary">
+                    Overdue
+                  </Typography>
+                  <Chip size="small" label={String(pageSnapshot.overdueCount)} color="error" />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {formatCurrency(pageSnapshot.overdueAmount)}
+                </Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={12} sm={4}>
+              <Paper
+                variant="outlined"
+                sx={{ p: 1.25, height: "100%", minHeight: 72, display: "flex", flexDirection: "column", justifyContent: "space-between" }}
+              >
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2" color="text.secondary">
+                    Paid
+                  </Typography>
+                  <Chip size="small" label={String(pageSnapshot.paidCount)} color="success" />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {formatCurrency(pageSnapshot.paidAmount)}
+                </Typography>
+              </Paper>
+            </Grid>
+          </Grid>
         </Paper>
         <Paper sx={{ p: 2 }}>
-          <Stack spacing={1.5}>
-            <Typography variant="subtitle1" fontWeight={700}>
-              Search & Filters
-            </Typography>
-          <Grid container spacing={2} sx={FORM_GRID_SX}>
+          <Grid container spacing={2}>
             <Grid item xs={12} md={8}>
               <TextField
                 fullWidth
@@ -614,7 +611,6 @@ function PaymentsPage() {
               </FormControl>
             </Grid>
           </Grid>
-          </Stack>
         </Paper>
         <ServerTable
           columns={columns}

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import dayjs from "dayjs";
 import {
   Alert,
   Avatar,
@@ -40,6 +39,7 @@ import { getPrograms } from "../api/services/programService";
 import { getClientPayments } from "../api/services/paymentService";
 import {
   ATTENDANCE_STATUSES,
+  DURATION_TYPES,
   MEMBERSHIP_STATUSES,
 } from "../api/endpoints";
 import { formatDate, formatCurrency } from "../utils/format";
@@ -50,13 +50,8 @@ import {
   getGymBillingPolicy,
 } from "../api/services/membershipService";
 
-const PAYMENT_CYCLES = ["WEEKLY", "MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM"];
 const GENDER_OPTIONS = ["MALE", "FEMALE", "OTHER"];
 const DEFAULT_STATUS_POLICY = {
-  gracePeriodDays: 0,
-  attendanceInactiveAfterDays: 7,
-  attendanceDormantAfterDays: 30,
-  allowFreezeStatus: true,
   allowBlockedStatus: true,
 };
 
@@ -65,8 +60,8 @@ const defaultClientForm = {
   phoneNumber: "",
   joinDate: "",
   programId: "",
-  paymentCycle: "MONTHLY",
-  nextPaymentDate: "",
+  durationType: "MONTHLY",
+  customDurationDays: "",
   whatsappNumber: "",
   email: "",
   gender: "",
@@ -76,10 +71,6 @@ const defaultClientForm = {
   notes: "",
   photo: "",
 };
-
-function normalizeStatusValue(value) {
-  return String(value || "").trim().toUpperCase();
-}
 
 function getMembershipStatusColor(value) {
   if (value === "ACTIVE") {
@@ -116,127 +107,28 @@ function getAttendanceStatusColor(value) {
   return "default";
 }
 
-function normalizePositiveInt(value, fallback) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
-    return fallback;
-  }
-  return Math.max(0, Math.floor(parsed));
-}
-
-function getDaysFromToday(dateValue) {
-  if (!dateValue) {
-    return null;
-  }
-  const parsed = dayjs(dateValue);
-  if (!parsed.isValid()) {
-    return null;
-  }
-  return dayjs().startOf("day").diff(parsed.startOf("day"), "day");
-}
-
-function deriveMembershipStatus(client = {}, policy = DEFAULT_STATUS_POLICY) {
-  const allowFreezeStatus = policy.allowFreezeStatus ?? policy.enableFreezeStatus ?? true;
-  const allowBlockedStatus = policy.allowBlockedStatus ?? policy.enableBlockedStatus ?? true;
-  const explicitMembershipStatus = normalizeStatusValue(client.membershipStatus);
-  if (
-    MEMBERSHIP_STATUSES.includes(explicitMembershipStatus) &&
-    !(
-      (explicitMembershipStatus === "FROZEN" && !allowFreezeStatus) ||
-      (explicitMembershipStatus === "BLOCKED" && !allowBlockedStatus)
-    )
-  ) {
-    return explicitMembershipStatus;
-  }
-
-  const membershipState = normalizeStatusValue(client.membershipState);
-  const clientStatus = normalizeStatusValue(client.status);
-  const statusReason = normalizeStatusValue(client.statusReason);
-  if (allowFreezeStatus && membershipState === "FROZEN") {
-    return "FROZEN";
-  }
-  if (membershipState === "RENEWAL_REQUIRED") {
-    return "EXPIRED";
-  }
-  if (
-    allowBlockedStatus &&
-    (membershipState === "BLOCKED" ||
-      statusReason.includes("BLOCK") ||
-      clientStatus === "INACTIVE")
-  ) {
-    return "BLOCKED";
-  }
-
-  const paymentStatus = normalizeStatusValue(client.paymentStatus);
-  if (paymentStatus === "PAID") {
-    return "ACTIVE";
-  }
-
-  const daysPastDue = getDaysFromToday(client.dueDate || client.nextDueDate || client.nextPaymentDate);
-  const graceDays = normalizePositiveInt(
-    policy.gracePeriodDays ?? policy.membershipGraceDays,
-    DEFAULT_STATUS_POLICY.gracePeriodDays
-  );
-  if (daysPastDue !== null) {
-    if (daysPastDue <= 0) {
-      return "ACTIVE";
-    }
-    if (daysPastDue <= graceDays) {
-      return "GRACE";
-    }
-    return "EXPIRED";
-  }
-
-  if (paymentStatus === "OVERDUE") {
-    return graceDays > 0 ? "GRACE" : "EXPIRED";
-  }
-  return "ACTIVE";
-}
-
-function deriveAttendanceStatus(client = {}, policy = DEFAULT_STATUS_POLICY) {
-  const explicitAttendanceStatus = normalizeStatusValue(client.attendanceStatus);
-  if (ATTENDANCE_STATUSES.includes(explicitAttendanceStatus)) {
-    return explicitAttendanceStatus;
-  }
-
-  const inactiveAfterDays = Math.max(
-    1,
-    normalizePositiveInt(
-      policy.attendanceInactiveAfterDays ?? policy.inactiveAfterDays,
-      DEFAULT_STATUS_POLICY.attendanceInactiveAfterDays
-    )
-  );
-  const dormantAfterDays = Math.max(
-    inactiveAfterDays + 1,
-    normalizePositiveInt(
-      policy.attendanceDormantAfterDays ?? policy.dormantAfterDays,
-      DEFAULT_STATUS_POLICY.attendanceDormantAfterDays
-    )
-  );
-
-  const daysAway = getDaysFromToday(client.lastAttendanceDate || client.joinDate);
-  if (daysAway === null) {
-    return "INACTIVE";
-  }
-  if (daysAway > dormantAfterDays) {
-    return "DORMANT";
-  }
-  if (daysAway > inactiveAfterDays) {
-    return "INACTIVE";
-  }
-  return "ACTIVE";
-}
-
-function mergeMembershipData(client = {}, membership = {}, policy = DEFAULT_STATUS_POLICY) {
+function mergeMembershipData(client = {}, membership = {}) {
   const membershipState = membership.membershipState || client.membershipState || client.status || "ACTIVE";
   const paymentStatus = membership.paymentStatus || client.paymentStatus || "";
+  const durationType =
+    membership.durationType ||
+    client.durationType ||
+    client.paymentCycle ||
+    membership.policyApplied?.durationType ||
+    client.policyApplied?.durationType ||
+    "MONTHLY";
   const merged = {
     ...client,
     membershipState,
     paymentStatus,
+    durationType,
+    paymentCycle: durationType,
+    customDurationDays:
+      membership.customDurationDays ?? client.customDurationDays ?? null,
     membershipStatus: membership.membershipStatus || client.membershipStatus || "",
     attendanceStatus: membership.attendanceStatus || client.attendanceStatus || "",
     lastAttendanceDate: membership.lastAttendanceDate || client.lastAttendanceDate || "",
+    paymentDate: membership.paymentDate || client.paymentDate || "",
     dueDate: membership.dueDate || client.dueDate || membership.nextDueDate || client.nextDueDate || "",
     nextDueDate:
       membership.nextDueDate ||
@@ -245,45 +137,29 @@ function mergeMembershipData(client = {}, membership = {}, policy = DEFAULT_STAT
       client.dueDate ||
       client.nextPaymentDate ||
       "",
+    nextPaymentDate:
+      membership.nextPaymentDate ||
+      client.nextPaymentDate ||
+      membership.nextDueDate ||
+      client.nextDueDate ||
+      "",
+    gracePeriodDays: Number(membership.gracePeriodDays ?? client.gracePeriodDays ?? 0),
+    overdueDays: Number(membership.overdueDays ?? client.overdueDays ?? 0),
+    overdueCycles: Number(membership.overdueCycles ?? client.overdueCycles ?? 0),
     overdueMonths: Number(membership.overdueMonths ?? client.overdueMonths ?? 0),
     totalOutstanding: Number(membership.totalOutstanding ?? client.totalOutstanding ?? 0),
     attendanceAllowed: membership.attendanceAllowed ?? client.attendanceAllowed,
+    canPay: membership.canPay ?? client.canPay,
+    canRenew: membership.canRenew ?? client.canRenew,
+    canRejoin: membership.canRejoin ?? client.canRejoin,
+    actionReason: membership.actionReason ?? client.actionReason ?? "",
     statusReason: membership.reason || membership.statusReason || client.statusReason || "",
+    reason: membership.reason || membership.statusReason || client.statusReason || "",
     policyApplied: membership.policyApplied || client.policyApplied || "",
     absentMonths: Number(membership.absentMonths ?? client.absentMonths ?? 0),
   };
 
-  return {
-    ...merged,
-    membershipStatus: deriveMembershipStatus(merged, policy),
-    attendanceStatus: deriveAttendanceStatus(merged, policy),
-  };
-}
-
-function deriveNextPaymentDate(joinDate, paymentCycle, customDurationDays) {
-  if (!joinDate) {
-    return "";
-  }
-  const parsed = dayjs(joinDate);
-  if (!parsed.isValid()) {
-    return "";
-  }
-  if (paymentCycle === "WEEKLY") {
-    return parsed.add(7, "day").format("YYYY-MM-DD");
-  }
-  if (paymentCycle === "QUARTERLY") {
-    return parsed.add(3, "month").format("YYYY-MM-DD");
-  }
-  if (paymentCycle === "YEARLY") {
-    return parsed.add(1, "year").format("YYYY-MM-DD");
-  }
-  if (paymentCycle === "CUSTOM") {
-    if (!Number.isFinite(Number(customDurationDays)) || Number(customDurationDays) <= 0) {
-      return "";
-    }
-    return parsed.add(Number(customDurationDays), "day").format("YYYY-MM-DD");
-  }
-  return parsed.add(1, "month").format("YYYY-MM-DD");
+  return merged;
 }
 
 function resolveGymId(user) {
@@ -302,9 +178,21 @@ function ClientFormDialog({
 }) {
   const updateField = (name, value) => setForm((prev) => ({ ...prev, [name]: value }));
   const selectedProgram = programs.find((program) => String(program.id) === String(form.programId));
-  const customDurationDays = Number(selectedProgram?.durationDays);
-  const customDurationInvalid = form.paymentCycle === "CUSTOM" && (!Number.isFinite(customDurationDays) || customDurationDays <= 0);
-  const derivedNextPaymentDate = deriveNextPaymentDate(form.joinDate, form.paymentCycle, customDurationDays);
+  const availableDurations = (
+    Array.isArray(selectedProgram?.availableDurations) && selectedProgram.availableDurations.length
+      ? selectedProgram.availableDurations
+      : selectedProgram?.durationType
+        ? [selectedProgram.durationType]
+        : DURATION_TYPES
+  )
+    .map((duration) => String(duration || "").toUpperCase())
+    .filter((duration, index, source) => DURATION_TYPES.includes(duration) && source.indexOf(duration) === index);
+  const selectedDuration = String(form.durationType || "").toUpperCase();
+  const showCustomDuration = selectedDuration === "CUSTOM";
+  const customDurationValue = Number(form.customDurationDays);
+  const customDurationInvalid =
+    showCustomDuration &&
+    (!Number.isInteger(customDurationValue) || customDurationValue <= 0 || customDurationValue > 3650);
 
   return (
     <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md">
@@ -362,7 +250,35 @@ function ClientFormDialog({
               <Select
                 label="Program / Package"
                 value={form.programId}
-                onChange={(e) => updateField("programId", e.target.value)}
+                onChange={(event) => {
+                  const nextProgramId = event.target.value;
+                  const nextProgram = programs.find(
+                    (program) => String(program.id) === String(nextProgramId)
+                  );
+                  const nextDurations = (
+                    Array.isArray(nextProgram?.availableDurations) &&
+                    nextProgram.availableDurations.length
+                      ? nextProgram.availableDurations
+                      : nextProgram?.durationType
+                        ? [nextProgram.durationType]
+                        : DURATION_TYPES
+                  )
+                    .map((duration) => String(duration || "").toUpperCase())
+                    .filter(
+                      (duration, index, source) =>
+                        DURATION_TYPES.includes(duration) && source.indexOf(duration) === index
+                    );
+                  const nextDurationType = nextDurations.includes(selectedDuration)
+                    ? selectedDuration
+                    : nextDurations[0] || "MONTHLY";
+                  setForm((prev) => ({
+                    ...prev,
+                    programId: nextProgramId,
+                    durationType: nextDurationType,
+                    customDurationDays:
+                      nextDurationType === "CUSTOM" ? prev.customDurationDays : "",
+                  }));
+                }}
               >
                 {programs.map((program) => (
                   <MenuItem key={program.id} value={program.id}>
@@ -374,36 +290,55 @@ function ClientFormDialog({
           </Grid>
           <Grid item xs={12} md={6}>
             <FormControl fullWidth required>
-              <InputLabel>Payment Cycle</InputLabel>
+              <InputLabel>Duration</InputLabel>
               <Select
-                label="Payment Cycle"
-                value={form.paymentCycle}
-                onChange={(e) => updateField("paymentCycle", e.target.value)}
+                label="Duration"
+                value={form.durationType}
+                onChange={(event) => {
+                  const nextDuration = event.target.value;
+                  setForm((prev) => ({
+                    ...prev,
+                    durationType: nextDuration,
+                    customDurationDays: nextDuration === "CUSTOM" ? prev.customDurationDays : "",
+                  }));
+                }}
               >
-                {PAYMENT_CYCLES.map((cycle) => (
-                  <MenuItem key={cycle} value={cycle}>
-                    {cycle}
+                {availableDurations.map((duration) => (
+                  <MenuItem key={duration} value={duration}>
+                    {duration}
                   </MenuItem>
                 ))}
               </Select>
             </FormControl>
           </Grid>
-          <Grid item xs={12} md={6}>
-            <TextField
-              type="date"
-              label="Next Payment Date (Auto)"
-              value={derivedNextPaymentDate || form.nextPaymentDate}
-              fullWidth
-              InputLabelProps={{ shrink: true }}
-              InputProps={{ readOnly: true }}
-              error={customDurationInvalid}
-              helperText={
-                customDurationInvalid
-                  ? "Selected program must have valid durationDays for CUSTOM cycle."
-                  : "Calculated from join date and payment cycle."
-              }
-            />
-          </Grid>
+          {showCustomDuration ? (
+            <Grid item xs={12} md={6}>
+              <TextField
+                type="number"
+                label="Custom Duration Days"
+                value={form.customDurationDays}
+                onChange={(event) => updateField("customDurationDays", event.target.value)}
+                fullWidth
+                required
+                error={customDurationInvalid}
+                helperText={
+                  customDurationInvalid
+                    ? "Enter a valid custom duration between 1 and 3650 days."
+                    : "Required for custom duration."
+                }
+                inputProps={{ min: 1, max: 3650, step: 1 }}
+              />
+            </Grid>
+          ) : (
+            <Grid item xs={12} md={6}>
+              <TextField
+                label="Billing Cycle"
+                value="First billing cycle will be auto-created by backend."
+                fullWidth
+                InputProps={{ readOnly: true }}
+              />
+            </Grid>
+          )}
           <Grid item xs={12} md={4}>
             <FormControl fullWidth>
               <InputLabel>Gender</InputLabel>
@@ -522,9 +457,9 @@ function ClientDetailsDialog({
               </Grid>
               <Grid item xs={12} md={6}>
                 <Typography variant="body2" color="text.secondary">
-                  Payment Cycle
+                  Duration
                 </Typography>
-                <Typography>{client.paymentCycle || "-"}</Typography>
+                <Typography>{client.durationType || client.paymentCycle || "-"}</Typography>
               </Grid>
               <Grid item xs={12} md={6}>
                 <Typography variant="body2" color="text.secondary">
@@ -731,28 +666,7 @@ function ClientsPage() {
         if (!isCurrent) {
           return;
         }
-        const inactiveAfterDays = Math.max(
-          1,
-          normalizePositiveInt(
-            data?.attendanceInactiveAfterDays ?? data?.inactiveAfterDays,
-            DEFAULT_STATUS_POLICY.attendanceInactiveAfterDays
-          )
-        );
-        const dormantAfterDays = Math.max(
-          inactiveAfterDays + 1,
-          normalizePositiveInt(
-            data?.attendanceDormantAfterDays ?? data?.dormantAfterDays,
-            DEFAULT_STATUS_POLICY.attendanceDormantAfterDays
-          )
-        );
         setStatusPolicy({
-          gracePeriodDays: normalizePositiveInt(
-            data?.gracePeriodDays ?? data?.membershipGraceDays,
-            DEFAULT_STATUS_POLICY.gracePeriodDays
-          ),
-          attendanceInactiveAfterDays: inactiveAfterDays,
-          attendanceDormantAfterDays: dormantAfterDays,
-          allowFreezeStatus: data?.allowFreezeStatus ?? data?.enableFreezeStatus ?? true,
           allowBlockedStatus: data?.allowBlockedStatus ?? data?.enableBlockedStatus ?? true,
         });
       } catch {
@@ -790,14 +704,7 @@ function ClientsPage() {
     fetchPrograms();
   }, []);
 
-  const derivedRows = useMemo(
-    () => rows.map((row) => mergeMembershipData(row, {}, statusPolicy)),
-    [rows, statusPolicy]
-  );
-
-  useEffect(() => {
-    setSelectedClient((prev) => (prev ? mergeMembershipData(prev, {}, statusPolicy) : prev));
-  }, [statusPolicy]);
+  const derivedRows = useMemo(() => rows.map((row) => mergeMembershipData(row, {})), [rows]);
 
   const openAddDialog = () => {
     setEditingClientId(null);
@@ -814,10 +721,9 @@ function ClientsPage() {
         ...defaultClientForm,
         ...detail,
         programId: detail.programId || detail.program?.id || "",
+        durationType: detail.durationType || detail.paymentCycle || "MONTHLY",
+        customDurationDays: detail.customDurationDays || "",
         joinDate: detail.joinDate ? String(detail.joinDate).slice(0, 10) : "",
-        nextPaymentDate: (detail.nextPaymentDate || detail.nextDueDate || detail.dueDate)
-          ? String(detail.nextPaymentDate || detail.nextDueDate || detail.dueDate).slice(0, 10)
-          : "",
       });
       setFormOpen(true);
     } catch (err) {
@@ -841,7 +747,7 @@ function ClientsPage() {
     try {
       const membership = await getClientMembershipStatus(client.id);
       setSelectedClient((prev) =>
-        prev?.id === client.id ? mergeMembershipData(prev, membership, statusPolicy) : prev
+        prev?.id === client.id ? mergeMembershipData(prev, membership) : prev
       );
       setSuccessMessage("Membership status refreshed.");
     } catch (err) {
@@ -859,7 +765,7 @@ function ClientsPage() {
         getClientPayments(row.id, { page: 0, limit: 8, sortBy: "dueDate", sortOrder: "desc" }),
         fetchClientMembershipStatus(row.id),
       ]);
-      setSelectedClient(mergeMembershipData(detail, membershipStatus || {}, statusPolicy));
+      setSelectedClient(mergeMembershipData(detail, membershipStatus || {}));
       setPaymentRows(payments.rows || []);
       setDetailOpen(true);
     } catch (err) {
@@ -877,36 +783,29 @@ function ClientsPage() {
       formData.phoneNumber,
       formData.joinDate,
       formData.programId,
-      formData.paymentCycle,
+      formData.durationType,
     ];
     if (requiredFields.some((value) => !value)) {
       setPageError("Please fill all mandatory fields.");
       return;
     }
-    const selectedProgram = programs.find((program) => String(program.id) === String(formData.programId));
-    const customDurationDays = Number(selectedProgram?.durationDays);
+    const customDurationDays = Number(formData.customDurationDays);
     if (
-      formData.paymentCycle === "CUSTOM" &&
-      (!Number.isFinite(customDurationDays) || customDurationDays <= 0)
+      formData.durationType === "CUSTOM" &&
+      (!Number.isInteger(customDurationDays) || customDurationDays <= 0 || customDurationDays > 3650)
     ) {
-      setPageError("Selected program must have valid duration days for custom payment cycle.");
-      return;
-    }
-    const computedNextPaymentDate = deriveNextPaymentDate(
-      formData.joinDate,
-      formData.paymentCycle,
-      customDurationDays
-    );
-    const resolvedNextPaymentDate = computedNextPaymentDate || formData.nextPaymentDate || "";
-    if (!resolvedNextPaymentDate) {
-      setPageError("Unable to calculate next payment date. Please verify join date and payment cycle.");
+      setPageError("Custom duration days is required and must be between 1 and 3650.");
       return;
     }
     setSubmitting(true);
     try {
       const payload = {
         ...formData,
-        nextPaymentDate: resolvedNextPaymentDate,
+        durationType: String(formData.durationType || "").toUpperCase(),
+        customDurationDays:
+          String(formData.durationType || "").toUpperCase() === "CUSTOM"
+            ? customDurationDays
+            : undefined,
         age: formData.age ? Number(formData.age) : undefined,
       };
       if (editingClientId) {
@@ -938,7 +837,7 @@ function ClientsPage() {
       setSuccessMessage(nextStatus === "INACTIVE" ? "Client blocked." : "Client unblocked.");
       setSelectedClient((prev) =>
         prev?.id === row.id
-          ? mergeMembershipData({ ...prev, status: nextStatus }, {}, statusPolicy)
+          ? mergeMembershipData({ ...prev, status: nextStatus }, {})
           : prev
       );
       reload();
@@ -980,7 +879,12 @@ function ClientsPage() {
         minWidth: 160,
         render: (_, row) => row.programName || row.program?.name || "-",
       },
-      { id: "paymentCycle", label: "Cycle", minWidth: 120 },
+      {
+        id: "durationType",
+        label: "Duration",
+        minWidth: 120,
+        render: (value, row) => value || row.durationType || row.paymentCycle || "-",
+      },
       {
         id: "nextPaymentDate",
         label: "Next Payment",
@@ -992,33 +896,27 @@ function ClientsPage() {
         id: "membershipStatus",
         label: "Membership",
         minWidth: 150,
-        render: (value, row) => {
-          const finalValue = value || deriveMembershipStatus(row, statusPolicy) || "UNKNOWN";
-          return (
-            <Chip
-              size="small"
-              label={finalValue}
-              color={getMembershipStatusColor(finalValue)}
-              variant="filled"
-            />
-          );
-        },
+        render: (value) => (
+          <Chip
+            size="small"
+            label={value || "UNKNOWN"}
+            color={getMembershipStatusColor(value)}
+            variant="filled"
+          />
+        ),
       },
       {
         id: "attendanceStatus",
         label: "Attendance",
         minWidth: 130,
-        render: (value, row) => {
-          const finalValue = value || deriveAttendanceStatus(row, statusPolicy) || "UNKNOWN";
-          return (
+        render: (value) => (
           <Chip
             size="small"
-              label={finalValue}
-              color={getAttendanceStatusColor(finalValue)}
-              variant="filled"
+            label={value || "UNKNOWN"}
+            color={getAttendanceStatusColor(value)}
+            variant="filled"
           />
-          );
-        },
+        ),
       },
       {
         id: "actions",
@@ -1038,8 +936,8 @@ function ClientsPage() {
     ];
 
   const renderMobileClientCard = (row) => {
-    const membershipStatus = row.membershipStatus || deriveMembershipStatus(row, statusPolicy);
-    const attendanceStatus = row.attendanceStatus || deriveAttendanceStatus(row, statusPolicy);
+    const membershipStatus = row.membershipStatus || "UNKNOWN";
+    const attendanceStatus = row.attendanceStatus || "UNKNOWN";
 
     return (
       <Paper

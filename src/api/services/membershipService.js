@@ -78,6 +78,8 @@ export async function updateGymBillingPolicy(gymId, payload) {
       inactiveAfterDays: payload?.attendanceInactiveAfterDays,
       attendanceDormantAfterDays: payload?.attendanceDormantAfterDays,
       dormantAfterDays: payload?.attendanceDormantAfterDays,
+      durationPolicy: payload?.durationPolicy,
+      durationRules: payload?.durationPolicy ?? payload?.durationRules,
     };
     const response = await apiClient.patch(API_ENDPOINTS.gyms.billingPolicy(gymId), legacyPayload);
     return {

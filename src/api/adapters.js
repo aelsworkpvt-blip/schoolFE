@@ -13,6 +13,45 @@ function compactObject(source) {
   );
 }
 
+const DURATION_VALUES = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL", "CUSTOM"];
+
+function normalizeDurationType(value, fallback = "CUSTOM") {
+  const normalized = String(value || "")
+    .trim()
+    .toUpperCase();
+  if (normalized === "YEARLY") {
+    return "ANNUAL";
+  }
+  if (DURATION_VALUES.includes(normalized)) {
+    return normalized;
+  }
+  return fallback;
+}
+
+function toOptionalNumber(value) {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function toNullableNumber(value) {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function toPositiveIntOrUndefined(value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return undefined;
+  }
+  return Math.floor(parsed);
+}
+
 function mapDurationDaysToType(durationDays) {
   const value = Number(durationDays);
   if (!Number.isFinite(value)) {
@@ -24,6 +63,12 @@ function mapDurationDaysToType(durationDays) {
   if (value === 30) {
     return "MONTHLY";
   }
+  if (value === 90) {
+    return "QUARTERLY";
+  }
+  if (value === 365) {
+    return "ANNUAL";
+  }
   return "CUSTOM";
 }
 
@@ -31,11 +76,18 @@ function mapDurationTypeToDays(durationType, explicitDays) {
   if (Number.isFinite(Number(explicitDays)) && Number(explicitDays) > 0) {
     return Number(explicitDays);
   }
-  if (durationType === "WEEKLY") {
+  const normalizedType = normalizeDurationType(durationType, "MONTHLY");
+  if (normalizedType === "WEEKLY") {
     return 7;
   }
-  if (durationType === "MONTHLY") {
+  if (normalizedType === "MONTHLY") {
     return 30;
+  }
+  if (normalizedType === "QUARTERLY") {
+    return 90;
+  }
+  if (normalizedType === "ANNUAL") {
+    return 365;
   }
   return 30;
 }
@@ -55,6 +107,19 @@ export function normalizeClient(item = {}) {
   const paymentStatus = firstDefined(item.paymentStatus, item.financialStatus);
   const membershipStatus = firstDefined(item.membershipStatus, item.membership?.status);
   const attendanceStatus = firstDefined(item.attendanceStatus, item.attendance?.status);
+  const durationType = normalizeDurationType(
+    firstDefined(
+      item.durationType,
+      item.paymentCycle,
+      item.policyApplied?.durationType,
+      item.activePackage?.programDuration,
+      mapDurationDaysToType(firstDefined(item.durationDays, item.activePackage?.cycleDays))
+    ),
+    "MONTHLY"
+  );
+  const customDurationDays = toPositiveIntOrUndefined(
+    firstDefined(item.customDurationDays, item.activePackage?.cycleDays)
+  );
   return {
     id: item.id,
     gymId: firstDefined(item.gymId, item.gym?.id, item.tenantId, item.tenant?.id) || "",
@@ -89,16 +154,22 @@ export function normalizeClient(item = {}) {
         item.packageName,
         item.program?.name,
         item.package?.name,
-        item.activePackage?.packageName
+        item.activePackage?.packageName,
+        item.activePackage?.programName
       ) || "",
-    paymentCycle: item.paymentCycle || "MONTHLY",
+    durationType,
+    paymentCycle: durationType,
+    customDurationDays: customDurationDays ?? null,
     nextPaymentDate:
-      firstDefined(item.nextPaymentDate, item.paymentDate, item.nextDueDate, item.dueDate, item.activePackage?.endDate) ||
+      firstDefined(item.nextPaymentDate, item.nextDueDate, item.dueDate, item.paymentDate, item.activePackage?.endDate) ||
       "",
     nextDueDate:
-      firstDefined(item.nextDueDate, item.dueDate, item.nextPaymentDate, item.paymentDate, item.activePackage?.endDate) ||
-      "",
+      firstDefined(item.nextDueDate, item.dueDate, item.nextPaymentDate, item.paymentDate, item.activePackage?.endDate) || "",
     dueDate: firstDefined(item.dueDate, item.nextDueDate, item.nextPaymentDate, item.paymentDate) || "",
+    paymentDate: firstDefined(item.paymentDate, item.nextPaymentDate, item.dueDate, item.nextDueDate) || "",
+    gracePeriodDays: Number(firstDefined(item.gracePeriodDays, item.policyApplied?.gracePeriodDays, 0) || 0),
+    overdueDays: Number(firstDefined(item.overdueDays, 0) || 0),
+    overdueCycles: Number(firstDefined(item.overdueCycles, 0) || 0),
     membershipState: membershipState || "ACTIVE",
     paymentStatus: paymentStatus || "",
     membershipStatus: membershipStatus || "",
@@ -114,7 +185,13 @@ export function normalizeClient(item = {}) {
     overdueMonths: firstDefined(item.overdueMonths, 0),
     totalOutstanding: firstDefined(item.totalOutstanding, item.outstandingAmount, 0),
     attendanceAllowed: firstDefined(item.attendanceAllowed, true),
+    canPay: firstDefined(item.canPay, undefined),
+    canRenew: firstDefined(item.canRenew, undefined),
+    canRejoin: firstDefined(item.canRejoin, undefined),
+    actionReason: firstDefined(item.actionReason, ""),
+    reason: firstDefined(item.reason, item.statusReason, ""),
     statusReason: firstDefined(item.reason, item.statusReason, ""),
+    policyApplied: firstDefined(item.policyApplied, null),
     gender: item.gender || "",
     age: item.age ?? "",
     address: item.address || "",
@@ -125,17 +202,65 @@ export function normalizeClient(item = {}) {
 }
 
 export function normalizeProgram(item = {}) {
-  const durationType = firstDefined(item.durationType, mapDurationDaysToType(item.durationDays), "CUSTOM");
+  const durationType = normalizeDurationType(
+    firstDefined(item.durationType, mapDurationDaysToType(item.durationDays), "CUSTOM"),
+    "CUSTOM"
+  );
   const activeStatus = mapStatusToBoolean(firstDefined(item.activeStatus, item.isActive, item.status), true);
+  const weeklyPrice = toNullableNumber(firstDefined(item.weeklyPrice, item.pricing?.weekly));
+  const monthlyPrice = toNullableNumber(firstDefined(item.monthlyPrice, item.pricing?.monthly));
+  const quarterlyPrice = toNullableNumber(firstDefined(item.quarterlyPrice, item.pricing?.quarterly));
+  const annualPrice = toNullableNumber(firstDefined(item.annualPrice, item.pricing?.annual));
+  const customPrice = toNullableNumber(firstDefined(item.customPrice, item.pricing?.custom));
+  const customDurationDays = toPositiveIntOrUndefined(item.customDurationDays) ?? null;
+  const availableDurations = Array.isArray(item.availableDurations)
+    ? item.availableDurations
+        .map((value) => normalizeDurationType(value, ""))
+        .filter((value, index, source) => value && source.indexOf(value) === index)
+    : [];
+  const derivedDurations =
+    availableDurations.length > 0
+      ? availableDurations
+      : [
+          weeklyPrice !== null ? "WEEKLY" : null,
+          monthlyPrice !== null ? "MONTHLY" : null,
+          quarterlyPrice !== null ? "QUARTERLY" : null,
+          annualPrice !== null ? "ANNUAL" : null,
+          customPrice !== null ? "CUSTOM" : null,
+        ].filter(Boolean);
+  const resolvedDurations = derivedDurations.length ? derivedDurations : [durationType];
+  const basePrice = toOptionalNumber(firstDefined(item.price, item.fee));
+  const fallbackPrice =
+    basePrice ??
+    monthlyPrice ??
+    weeklyPrice ??
+    quarterlyPrice ??
+    annualPrice ??
+    customPrice ??
+    0;
   return {
     id: item.id,
     gymId: firstDefined(item.gymId, item.gym?.id, item.tenantId, item.tenant?.id) || "",
     name: item.name || "",
     description: item.description || "",
     durationType,
-    durationDays: firstDefined(item.durationDays, mapDurationTypeToDays(durationType)),
-    price: firstDefined(item.price, item.fee, 0),
-    fee: firstDefined(item.fee, item.price, 0),
+    durationDays: firstDefined(item.durationDays, mapDurationTypeToDays(durationType, customDurationDays)),
+    price: fallbackPrice,
+    fee: fallbackPrice,
+    weeklyPrice,
+    monthlyPrice,
+    quarterlyPrice,
+    annualPrice,
+    customPrice,
+    customDurationDays,
+    pricing: {
+      weekly: weeklyPrice,
+      monthly: monthlyPrice,
+      quarterly: quarterlyPrice,
+      annual: annualPrice,
+      custom: customPrice,
+    },
+    availableDurations: resolvedDurations,
     activeStatus,
     status: activeStatus ? "ACTIVE" : "INACTIVE",
   };
@@ -214,6 +339,11 @@ export function buildClientPayload(form = {}, mode = "legacy") {
   const resolvedJoinDate = firstDefined(form.joinDate, form.joinedAt);
   const resolvedNextPaymentDate = firstDefined(form.nextPaymentDate, form.nextDueDate, form.dueDate);
   const resolvedProgramId = firstDefined(form.programId, form.packageId);
+  const resolvedDurationType = normalizeDurationType(
+    firstDefined(form.durationType, form.paymentCycle),
+    undefined
+  );
+  const resolvedCustomDurationDays = toPositiveIntOrUndefined(form.customDurationDays);
   const base = {
     fullName: form.fullName,
     email: form.email,
@@ -226,8 +356,6 @@ export function buildClientPayload(form = {}, mode = "legacy") {
     photo: form.photo,
     joinDate: resolvedJoinDate,
     joinedAt: resolvedJoinDate,
-    paymentCycle: form.paymentCycle,
-    nextPaymentDate: resolvedNextPaymentDate,
   };
 
   if (mode === "modern") {
@@ -236,11 +364,20 @@ export function buildClientPayload(form = {}, mode = "legacy") {
       phoneNumber: form.phoneNumber,
       programId: resolvedProgramId,
       packageId: resolvedProgramId,
+      durationType: resolvedDurationType,
+      ...(resolvedDurationType === "CUSTOM"
+        ? { customDurationDays: resolvedCustomDurationDays }
+        : {}),
     });
   }
 
   return compactObject({
     ...base,
+    paymentCycle: resolvedDurationType === "ANNUAL" ? "YEARLY" : resolvedDurationType,
+    nextPaymentDate: resolvedNextPaymentDate,
+    ...(resolvedDurationType === "CUSTOM"
+      ? { customDurationDays: resolvedCustomDurationDays }
+      : {}),
     phone: form.phoneNumber,
     packageId: resolvedProgramId,
     programId: resolvedProgramId,
@@ -248,7 +385,36 @@ export function buildClientPayload(form = {}, mode = "legacy") {
 }
 
 export function buildProgramPayload(form = {}, mode = "legacy") {
-  const activeStatus = Boolean(form.activeStatus);
+  const weeklyPrice = toOptionalNumber(form.weeklyPrice);
+  const monthlyPrice = toOptionalNumber(form.monthlyPrice);
+  const quarterlyPrice = toOptionalNumber(form.quarterlyPrice);
+  const annualPrice = toOptionalNumber(form.annualPrice);
+  const customPrice = toOptionalNumber(form.customPrice);
+  const customDurationDays = toPositiveIntOrUndefined(form.customDurationDays);
+  const activeStatus =
+    typeof form.activeStatus === "boolean"
+      ? form.activeStatus
+      : mapStatusToBoolean(form.status, true);
+  const status = activeStatus ? "ACTIVE" : "INACTIVE";
+  const fallbackDurationType =
+    normalizeDurationType(form.durationType, "") ||
+    [
+      weeklyPrice !== undefined ? "WEEKLY" : "",
+      monthlyPrice !== undefined ? "MONTHLY" : "",
+      quarterlyPrice !== undefined ? "QUARTERLY" : "",
+      annualPrice !== undefined ? "ANNUAL" : "",
+      customPrice !== undefined ? "CUSTOM" : "",
+    ].find(Boolean) ||
+    "MONTHLY";
+  const fallbackPrice = toOptionalNumber(firstDefined(
+    form.price,
+    form.fee,
+    monthlyPrice,
+    weeklyPrice,
+    quarterlyPrice,
+    annualPrice,
+    customPrice
+  ));
   const common = {
     name: form.name,
     description: form.description,
@@ -257,17 +423,27 @@ export function buildProgramPayload(form = {}, mode = "legacy") {
   if (mode === "modern") {
     return compactObject({
       ...common,
-      durationType: form.durationType,
-      price: Number(form.price),
+      weeklyPrice,
+      monthlyPrice,
+      quarterlyPrice,
+      annualPrice,
+      customPrice,
+      ...(customPrice !== undefined ? { customDurationDays } : {}),
       activeStatus,
+      status,
     });
   }
 
   return compactObject({
     ...common,
-    durationDays: mapDurationTypeToDays(form.durationType, form.durationDays),
-    fee: Number(form.price),
-    status: activeStatus ? "ACTIVE" : "INACTIVE",
+    durationDays: mapDurationTypeToDays(
+      fallbackDurationType,
+      firstDefined(form.durationDays, customDurationDays)
+    ),
+    durationType: fallbackDurationType,
+    fee: fallbackPrice,
+    ...(fallbackDurationType === "CUSTOM" ? { customDurationDays } : {}),
+    status,
   });
 }
 

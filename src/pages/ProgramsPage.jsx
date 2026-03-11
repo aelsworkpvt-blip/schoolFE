@@ -31,19 +31,78 @@ import { DURATION_TYPES } from "../api/endpoints";
 import { formatCurrency } from "../utils/format";
 import { normalizeApiError } from "../api/helpers";
 
+const PRICE_FIELDS = [
+  { key: "weeklyPrice", label: "Weekly Price", shortLabel: "WEEKLY" },
+  { key: "monthlyPrice", label: "Monthly Price", shortLabel: "MONTHLY" },
+  { key: "quarterlyPrice", label: "Quarterly Price", shortLabel: "QUARTERLY" },
+  { key: "annualPrice", label: "Annual Price", shortLabel: "ANNUAL" },
+  { key: "customPrice", label: "Custom Price", shortLabel: "CUSTOM" },
+];
+
 const defaultProgramForm = {
   name: "",
   description: "",
-  durationType: "MONTHLY",
-  price: "",
+  weeklyPrice: "",
+  monthlyPrice: "",
+  quarterlyPrice: "",
+  annualPrice: "",
+  customPrice: "",
+  customDurationDays: "",
   activeStatus: true,
 };
 
+function parseOptionalPositiveNumber(value) {
+  if (value === "" || value === null || value === undefined) {
+    return undefined;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return NaN;
+  }
+  return parsed;
+}
+
+function parseRequiredDurationDays(value) {
+  if (value === "" || value === null || value === undefined) {
+    return NaN;
+  }
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 3650) {
+    return NaN;
+  }
+  return parsed;
+}
+
+function normalizeDurationList(durations = []) {
+  if (!Array.isArray(durations)) {
+    return [];
+  }
+  return durations
+    .map((value) => String(value || "").toUpperCase())
+    .filter((value, index, source) => DURATION_TYPES.includes(value) && source.indexOf(value) === index);
+}
+
+function getPricingEntries(program = {}) {
+  return PRICE_FIELDS.map((field) => {
+    const value = program[field.key];
+    return {
+      ...field,
+      value:
+        value === null || value === undefined || value === ""
+          ? null
+          : Number.isFinite(Number(value))
+            ? Number(value)
+            : null,
+    };
+  });
+}
+
 function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, editing }) {
   const update = (name, value) => setForm((prev) => ({ ...prev, [name]: value }));
+  const customPriceEnabled = form.customPrice !== "";
 
   return (
-    <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>{editing ? "Edit Program" : "Add Program"}</DialogTitle>
       <DialogContent dividers>
         <Grid container spacing={2} mt={0}>
@@ -51,7 +110,7 @@ function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, ed
             <TextField
               label="Program Name"
               value={form.name}
-              onChange={(e) => update("name", e.target.value)}
+              onChange={(event) => update("name", event.target.value)}
               fullWidth
               required
             />
@@ -60,45 +119,50 @@ function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, ed
             <TextField
               label="Description"
               value={form.description}
-              onChange={(e) => update("description", e.target.value)}
+              onChange={(event) => update("description", event.target.value)}
               fullWidth
               multiline
               minRows={3}
             />
           </Grid>
-          <Grid item xs={12} md={6}>
-            <FormControl fullWidth required>
-              <InputLabel>Duration Type</InputLabel>
-              <Select
-                label="Duration Type"
-                value={form.durationType}
-                onChange={(e) => update("durationType", e.target.value)}
-              >
-                {DURATION_TYPES.map((type) => (
-                  <MenuItem key={type} value={type}>
-                    {type}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Grid>
-          <Grid item xs={12} md={6}>
-            <TextField
-              type="number"
-              label="Price"
-              value={form.price}
-              onChange={(e) => update("price", e.target.value)}
-              fullWidth
-              required
-            />
-          </Grid>
           <Grid item xs={12}>
+            <Typography variant="subtitle2" color="text.secondary">
+              Duration Pricing
+            </Typography>
+          </Grid>
+          {PRICE_FIELDS.map((field) => (
+            <Grid item xs={12} md={6} key={field.key}>
+              <TextField
+                type="number"
+                label={field.label}
+                value={form[field.key]}
+                onChange={(event) => update(field.key, event.target.value)}
+                fullWidth
+                inputProps={{ min: 0, step: "0.01" }}
+              />
+            </Grid>
+          ))}
+          {customPriceEnabled ? (
+            <Grid item xs={12} md={6}>
+              <TextField
+                type="number"
+                label="Custom Duration Days"
+                value={form.customDurationDays}
+                onChange={(event) => update("customDurationDays", event.target.value)}
+                fullWidth
+                required
+                inputProps={{ min: 1, max: 3650, step: 1 }}
+                helperText="Required when Custom Price is set (1 to 3650 days)."
+              />
+            </Grid>
+          ) : null}
+          <Grid item xs={12} md={6}>
             <FormControl fullWidth>
               <InputLabel>Status</InputLabel>
               <Select
                 label="Status"
                 value={String(form.activeStatus)}
-                onChange={(e) => update("activeStatus", e.target.value === "true")}
+                onChange={(event) => update("activeStatus", event.target.value === "true")}
               >
                 <MenuItem value="true">Active</MenuItem>
                 <MenuItem value="false">Inactive</MenuItem>
@@ -117,16 +181,11 @@ function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, ed
   );
 }
 
-function ProgramDetailsDialog({
-  open,
-  onClose,
-  program,
-  onEdit,
-  onToggleStatus,
-  togglingStatus,
-}) {
+function ProgramDetailsDialog({ open, onClose, program, onEdit, onToggleStatus, togglingStatus }) {
+  const pricingEntries = getPricingEntries(program || {});
+  const displayDurations = normalizeDurationList(program?.availableDurations || []);
   return (
-    <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>Program Details</DialogTitle>
       <DialogContent dividers>
         {!program ? (
@@ -145,19 +204,13 @@ function ProgramDetailsDialog({
               </Typography>
               <Typography>{program.description || "-"}</Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12} md={6}>
               <Typography variant="body2" color="text.secondary">
-                Duration
+                Available Durations
               </Typography>
-              <Typography>{program.durationType || "-"}</Typography>
+              <Typography>{displayDurations.length ? displayDurations.join(", ") : "-"}</Typography>
             </Grid>
-            <Grid item xs={12} sm={6}>
-              <Typography variant="body2" color="text.secondary">
-                Price
-              </Typography>
-              <Typography>{formatCurrency(program.price)}</Typography>
-            </Grid>
-            <Grid item xs={12}>
+            <Grid item xs={12} md={6}>
               <Typography variant="body2" color="text.secondary">
                 Status
               </Typography>
@@ -167,6 +220,20 @@ function ProgramDetailsDialog({
                 color={program.activeStatus ? "success" : "default"}
                 variant="filled"
               />
+            </Grid>
+            {pricingEntries.map((entry) => (
+              <Grid item xs={12} sm={6} md={4} key={entry.key}>
+                <Typography variant="body2" color="text.secondary">
+                  {entry.label}
+                </Typography>
+                <Typography>{entry.value === null ? "-" : formatCurrency(entry.value)}</Typography>
+              </Grid>
+            ))}
+            <Grid item xs={12} sm={6} md={4}>
+              <Typography variant="body2" color="text.secondary">
+                Custom Duration Days
+              </Typography>
+              <Typography>{program.customDurationDays || "-"}</Typography>
             </Grid>
           </Grid>
         )}
@@ -184,11 +251,7 @@ function ProgramDetailsDialog({
             onClick={() => onToggleStatus(program)}
             disabled={togglingStatus}
           >
-            {togglingStatus
-              ? "Updating..."
-              : program.activeStatus
-                ? "Deactivate"
-                : "Activate"}
+            {togglingStatus ? "Updating..." : program.activeStatus ? "Deactivate" : "Activate"}
           </Button>
         ) : null}
         <Button onClick={onClose}>Close</Button>
@@ -247,7 +310,12 @@ function ProgramsPage() {
     setFormData({
       ...defaultProgramForm,
       ...row,
-      price: row.price ?? "",
+      weeklyPrice: row.weeklyPrice ?? "",
+      monthlyPrice: row.monthlyPrice ?? "",
+      quarterlyPrice: row.quarterlyPrice ?? "",
+      annualPrice: row.annualPrice ?? "",
+      customPrice: row.customPrice ?? "",
+      customDurationDays: row.customDurationDays ?? "",
       activeStatus: Boolean(row.activeStatus ?? true),
     });
     setFormOpen(true);
@@ -259,16 +327,46 @@ function ProgramsPage() {
   };
 
   const handleSubmit = async () => {
-    if (!formData.name || !formData.durationType || formData.price === "") {
-      setPageError("Please fill required fields for program.");
+    if (!String(formData.name || "").trim()) {
+      setPageError("Program name is required.");
       return;
     }
+
+    const parsedPrices = {};
+    for (const field of PRICE_FIELDS) {
+      const parsed = parseOptionalPositiveNumber(formData[field.key]);
+      if (Number.isNaN(parsed)) {
+        setPageError(`${field.label} must be a positive number.`);
+        return;
+      }
+      parsedPrices[field.key] = parsed;
+    }
+
+    const configuredPriceCount = Object.values(parsedPrices).filter((value) => value !== undefined).length;
+    if (configuredPriceCount === 0) {
+      setPageError("At least one duration price is required.");
+      return;
+    }
+
+    if (parsedPrices.customPrice !== undefined) {
+      const parsedCustomDurationDays = parseRequiredDurationDays(formData.customDurationDays);
+      if (Number.isNaN(parsedCustomDurationDays)) {
+        setPageError("Custom duration days is required and must be between 1 and 3650.");
+        return;
+      }
+      parsedPrices.customDurationDays = parsedCustomDurationDays;
+    } else {
+      parsedPrices.customDurationDays = undefined;
+    }
+
     setSubmitting(true);
     setPageError("");
     try {
       const payload = {
-        ...formData,
-        price: Number(formData.price),
+        name: String(formData.name || "").trim(),
+        description: String(formData.description || "").trim() || undefined,
+        activeStatus: Boolean(formData.activeStatus),
+        ...parsedPrices,
       };
       if (editingId) {
         await updateProgram(editingId, payload);
@@ -306,54 +404,79 @@ function ProgramsPage() {
     }
   };
 
+  const formatDurations = (row) => {
+    const durations = normalizeDurationList(row.availableDurations || []);
+    return durations.length ? durations.join(", ") : row.durationType || "-";
+  };
+
+  const formatPricing = (row) => {
+    const configured = getPricingEntries(row)
+      .filter((entry) => entry.value !== null)
+      .map((entry) => `${entry.shortLabel}: ${formatCurrency(entry.value)}`);
+    return configured.length ? configured.join(" | ") : "-";
+  };
+
+  const getStartingPrice = (row) => {
+    const values = getPricingEntries(row)
+      .map((entry) => entry.value)
+      .filter((value) => value !== null);
+    if (!values.length) {
+      return null;
+    }
+    return Math.min(...values);
+  };
+
   const columns = [
-      { id: "name", label: "Program", minWidth: 200, sortable: true },
-      { id: "description", label: "Description", minWidth: 260 },
-      {
-        id: "durationType",
-        label: "Duration",
-        minWidth: 120,
-        sortable: true,
-      },
-      {
-        id: "price",
-        label: "Price",
-        minWidth: 120,
-        sortable: true,
-        render: (value) => formatCurrency(value),
-      },
-      {
-        id: "activeStatus",
-        label: "Status",
-        minWidth: 110,
-        render: (value, row) => (
-          <Chip
-            size="small"
-            label={(value ?? row.activeStatus) ? "ACTIVE" : "INACTIVE"}
-            color={(value ?? row.activeStatus) ? "success" : "default"}
-            variant="filled"
-          />
-        ),
-      },
-      {
-        id: "actions",
-        label: "Actions",
-        minWidth: 220,
-        render: (_, row) => (
-          <Stack direction="row" spacing={0.5}>
-            <IconButton size="small" onClick={() => openDetail(row)} title="View program">
-              <RemoveRedEye fontSize="small" />
-            </IconButton>
-            <IconButton size="small" onClick={() => openEdit(row)} title="Edit program">
-              <Edit fontSize="small" />
-            </IconButton>
-            <Button size="small" variant="outlined" onClick={() => handleToggleStatus(row)}>
-              {row.activeStatus ? "Deactivate" : "Activate"}
-            </Button>
-          </Stack>
-        ),
-      },
-    ];
+    { id: "name", label: "Program", minWidth: 200, sortable: true },
+    { id: "description", label: "Description", minWidth: 240 },
+    {
+      id: "availableDurations",
+      label: "Durations",
+      minWidth: 220,
+      render: (_, row) => formatDurations(row),
+    },
+    {
+      id: "pricing",
+      label: "Pricing",
+      minWidth: 280,
+      render: (_, row) => (
+        <Typography variant="body2" sx={{ whiteSpace: "normal" }}>
+          {formatPricing(row)}
+        </Typography>
+      ),
+    },
+    {
+      id: "activeStatus",
+      label: "Status",
+      minWidth: 110,
+      render: (value, row) => (
+        <Chip
+          size="small"
+          label={(value ?? row.activeStatus) ? "ACTIVE" : "INACTIVE"}
+          color={(value ?? row.activeStatus) ? "success" : "default"}
+          variant="filled"
+        />
+      ),
+    },
+    {
+      id: "actions",
+      label: "Actions",
+      minWidth: 220,
+      render: (_, row) => (
+        <Stack direction="row" spacing={0.5}>
+          <IconButton size="small" onClick={() => openDetail(row)} title="View program">
+            <RemoveRedEye fontSize="small" />
+          </IconButton>
+          <IconButton size="small" onClick={() => openEdit(row)} title="Edit program">
+            <Edit fontSize="small" />
+          </IconButton>
+          <Button size="small" variant="outlined" onClick={() => handleToggleStatus(row)}>
+            {row.activeStatus ? "Deactivate" : "Activate"}
+          </Button>
+        </Stack>
+      ),
+    },
+  ];
 
   const renderMobileProgramCard = (row) => {
     const statusLabel = row.activeStatus ? "ACTIVE" : "INACTIVE";
@@ -364,6 +487,7 @@ function ProgramsPage() {
       .map((part) => part[0])
       .join("")
       .toUpperCase();
+    const startingPrice = getStartingPrice(row);
 
     return (
       <Paper
@@ -422,12 +546,12 @@ function ProgramsPage() {
                 sx={{ height: 23, "& .MuiChip-label": { px: 1.1, fontSize: "0.64rem" } }}
               />
             </Stack>
-            <Typography variant="caption" color="text.secondary" noWrap>
-              {(row.durationType || "-").toUpperCase()}
+            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+              {formatDurations(row)}
             </Typography>
             <Stack direction="row" spacing={1} alignItems="center" mt={0.45}>
               <Typography variant="caption" color="text.secondary" noWrap>
-                {formatCurrency(row.price)}
+                {startingPrice === null ? "-" : `From ${formatCurrency(startingPrice)}`}
               </Typography>
             </Stack>
           </Box>
@@ -441,8 +565,7 @@ function ProgramsPage() {
               handleToggleStatus(row);
             }}
             inputProps={{
-              "aria-label":
-                row.activeStatus ? "Deactivate program" : "Activate program",
+              "aria-label": row.activeStatus ? "Deactivate program" : "Activate program",
             }}
           />
         </Stack>
@@ -454,7 +577,7 @@ function ProgramsPage() {
     <>
       <PageHeader
         title="Programs"
-        subtitle="Configure gym plans and package pricing."
+        subtitle="Configure gym plans with duration-based pricing."
         actions={
           <Button variant="contained" startIcon={<Add />} onClick={openCreate}>
             Add Program
@@ -462,7 +585,11 @@ function ProgramsPage() {
         }
       />
       <Stack spacing={2}>
-        {pageError ? <Alert severity="error" onClose={() => setPageError("")}>{pageError}</Alert> : null}
+        {pageError ? (
+          <Alert severity="error" onClose={() => setPageError("")}>
+            {pageError}
+          </Alert>
+        ) : null}
         {successMessage ? (
           <Alert severity="success" onClose={() => setSuccessMessage("")}>
             {successMessage}
