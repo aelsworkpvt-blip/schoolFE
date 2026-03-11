@@ -4,7 +4,7 @@ const TOKEN_KEY = "gym_admin_token";
 const USER_KEY = "gym_admin_user";
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http://localhost:5000/api/v1" : "/api/v1");
+  import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http://localhost:5000/api/v1" :"/api/v1");
 
 export const storageKeys = {
   token: TOKEN_KEY,
