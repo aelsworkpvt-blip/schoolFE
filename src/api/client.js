@@ -3,8 +3,18 @@ import axios from "axios";
 const TOKEN_KEY = "gym_admin_token";
 const USER_KEY = "gym_admin_user";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "http://localhost:5000/api/v1" : "/api/v1");
+const rawApiBaseUrl = String(import.meta.env.VITE_API_BASE_URL || "").trim();
+const normalizedApiBaseUrl = rawApiBaseUrl
+  ? rawApiBaseUrl.replace(/\/+$/, "").endsWith("/api/v1")
+    ? rawApiBaseUrl.replace(/\/+$/, "")
+    : `${rawApiBaseUrl.replace(/\/+$/, "")}/api/v1`
+  : "";
+
+const API_BASE_URL = normalizedApiBaseUrl || (import.meta.env.DEV ? "http://localhost:5000/api/v1" : "/api/v1");
+
+if (!import.meta.env.DEV && !normalizedApiBaseUrl) {
+  console.warn("[GymApp] Missing VITE_API_BASE_URL in production. Falling back to /api/v1 on current domain.");
+}
 
 export const storageKeys = {
   token: TOKEN_KEY,
