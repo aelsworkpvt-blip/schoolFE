@@ -11,6 +11,7 @@ import {
   MenuItem,
   Paper,
   Select,
+  Snackbar,
   Stack,
   Switch,
   TextField,
@@ -386,16 +387,6 @@ function BillingPolicyPage() {
         <Alert severity="info">
           Simple rule: if you edit a duration row below, that row is used. Otherwise default values are used.
         </Alert>
-        {error ? (
-          <Alert severity="error" onClose={() => setError("")}>
-            {error}
-          </Alert>
-        ) : null}
-        {successMessage ? (
-          <Alert severity="success" onClose={() => setSuccessMessage("")}>
-            {successMessage}
-          </Alert>
-        ) : null}
         <Paper sx={{ p: 2.25 }}>
           <Stack spacing={3}>
             <Typography variant="subtitle1" fontWeight={700}>
@@ -682,6 +673,38 @@ function BillingPolicyPage() {
           </Stack>
         </Paper>
       </Stack>
+      <Snackbar
+        open={Boolean(error)}
+        autoHideDuration={5000}
+        onClose={() => setError("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setError("")}
+          severity="error"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {error}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={Boolean(successMessage)}
+        autoHideDuration={3500}
+        onClose={() => setSuccessMessage("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setSuccessMessage("")}
+          severity="success"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {successMessage}
+        </Alert>
+      </Snackbar>
     </>
   );
 }

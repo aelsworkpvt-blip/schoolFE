@@ -36,6 +36,26 @@ function ServerTable({
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const isDarkMode = theme.palette.mode === "dark";
+  const mobileRowsPerPageOptions = [5, 10, 25];
+  const desktopRowsPerPageOptions = [10, 25, 50];
+
+  if (
+    Number.isFinite(Number(rowsPerPage)) &&
+    Number(rowsPerPage) > 0 &&
+    !mobileRowsPerPageOptions.includes(Number(rowsPerPage))
+  ) {
+    mobileRowsPerPageOptions.push(Number(rowsPerPage));
+    mobileRowsPerPageOptions.sort((a, b) => a - b);
+  }
+
+  if (
+    Number.isFinite(Number(rowsPerPage)) &&
+    Number(rowsPerPage) > 0 &&
+    !desktopRowsPerPageOptions.includes(Number(rowsPerPage))
+  ) {
+    desktopRowsPerPageOptions.push(Number(rowsPerPage));
+    desktopRowsPerPageOptions.sort((a, b) => a - b);
+  }
 
   if (isMobile) {
     return (
@@ -111,7 +131,7 @@ function ServerTable({
         )}
         <TablePagination
           component="div"
-          rowsPerPageOptions={[5, 10, 25]}
+          rowsPerPageOptions={mobileRowsPerPageOptions}
           count={total}
           rowsPerPage={rowsPerPage}
           page={page}
@@ -207,7 +227,7 @@ function ServerTable({
       </TableContainer>
       <TablePagination
         component="div"
-        rowsPerPageOptions={[10, 25, 50]}
+        rowsPerPageOptions={desktopRowsPerPageOptions}
         count={total}
         rowsPerPage={rowsPerPage}
         page={page}

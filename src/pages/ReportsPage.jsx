@@ -4,6 +4,7 @@ import {
   Button,
   Grid,
   Paper,
+  Snackbar,
   Stack,
   Typography,
 } from "@mui/material";
@@ -77,12 +78,6 @@ function ReportsPage() {
         subtitle="View business summaries and export CSV reports."
       />
       <Stack spacing={2}>
-        {error ? <Alert severity="error" onClose={() => setError("")}>{error}</Alert> : null}
-        {successMessage ? (
-          <Alert severity="success" onClose={() => setSuccessMessage("")}>
-            {successMessage}
-          </Alert>
-        ) : null}
         <Paper sx={{ p: 2 }}>
           <Typography variant="h6" fontWeight={700} mb={2}>
             Business Summary
@@ -145,6 +140,38 @@ function ReportsPage() {
           </Stack>
         </Paper>
       </Stack>
+      <Snackbar
+        open={Boolean(error)}
+        autoHideDuration={5000}
+        onClose={() => setError("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setError("")}
+          severity="error"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {error}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={Boolean(successMessage)}
+        autoHideDuration={3500}
+        onClose={() => setSuccessMessage("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setSuccessMessage("")}
+          severity="success"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {successMessage}
+        </Alert>
+      </Snackbar>
     </>
   );
 }

@@ -212,6 +212,9 @@ export function normalizeProgram(item = {}) {
   const quarterlyPrice = toNullableNumber(firstDefined(item.quarterlyPrice, item.pricing?.quarterly));
   const annualPrice = toNullableNumber(firstDefined(item.annualPrice, item.pricing?.annual));
   const customPrice = toNullableNumber(firstDefined(item.customPrice, item.pricing?.custom));
+  const admissionFee = toNullableNumber(
+    firstDefined(item.admissionFee, item.registrationFee, item.enrollmentFee, item.pricing?.admission)
+  );
   const customDurationDays = toPositiveIntOrUndefined(item.customDurationDays) ?? null;
   const availableDurations = Array.isArray(item.availableDurations)
     ? item.availableDurations
@@ -252,6 +255,7 @@ export function normalizeProgram(item = {}) {
     quarterlyPrice,
     annualPrice,
     customPrice,
+    admissionFee: admissionFee ?? 0,
     customDurationDays,
     pricing: {
       weekly: weeklyPrice,
@@ -259,6 +263,7 @@ export function normalizeProgram(item = {}) {
       quarterly: quarterlyPrice,
       annual: annualPrice,
       custom: customPrice,
+      admission: admissionFee ?? 0,
     },
     availableDurations: resolvedDurations,
     activeStatus,
@@ -268,6 +273,13 @@ export function normalizeProgram(item = {}) {
 
 export function normalizePayment(item = {}) {
   const normalizedStatus = String(firstDefined(item.status, "PENDING") || "PENDING").toUpperCase();
+  const durationType = normalizeDurationType(
+    firstDefined(item.durationType, item.paymentCycle, item.client?.durationType, item.client?.paymentCycle),
+    "MONTHLY"
+  );
+  const customDurationDays = toPositiveIntOrUndefined(
+    firstDefined(item.customDurationDays, item.client?.customDurationDays)
+  );
   return {
     id: item.id,
     gymId: firstDefined(item.gymId, item.gym?.id, item.tenantId, item.tenant?.id) || "",
@@ -277,6 +289,11 @@ export function normalizePayment(item = {}) {
     memberCode: firstDefined(item.memberCode, item.membershipCode, item.client?.membershipCode, item.client?.memberCode) || "",
     amount: firstDefined(item.amount, 0),
     status: normalizedStatus,
+    durationType,
+    paymentCycle: durationType === "ANNUAL" ? "YEARLY" : durationType,
+    customDurationDays: customDurationDays ?? null,
+    cycleStartDate: firstDefined(item.cycleStartDate, item.cycleStart, item.periodStartDate, item.startDate) || "",
+    cycleEndDate: firstDefined(item.cycleEndDate, item.cycleEnd, item.periodEndDate, item.endDate) || "",
     paymentDate: firstDefined(item.paymentDate, item.nextPaymentDate, item.nextDueDate, item.dueDate, item.paymentDueDate) || "",
     nextPaymentDate:
       firstDefined(item.nextPaymentDate, item.paymentDate, item.nextDueDate, item.dueDate, item.paymentDueDate) || "",
@@ -390,6 +407,7 @@ export function buildProgramPayload(form = {}, mode = "legacy") {
   const quarterlyPrice = toOptionalNumber(form.quarterlyPrice);
   const annualPrice = toOptionalNumber(form.annualPrice);
   const customPrice = toOptionalNumber(form.customPrice);
+  const admissionFee = toOptionalNumber(form.admissionFee);
   const customDurationDays = toPositiveIntOrUndefined(form.customDurationDays);
   const activeStatus =
     typeof form.activeStatus === "boolean"
@@ -428,6 +446,7 @@ export function buildProgramPayload(form = {}, mode = "legacy") {
       quarterlyPrice,
       annualPrice,
       customPrice,
+      admissionFee,
       ...(customPrice !== undefined ? { customDurationDays } : {}),
       activeStatus,
       status,
@@ -442,6 +461,7 @@ export function buildProgramPayload(form = {}, mode = "legacy") {
     ),
     durationType: fallbackDurationType,
     fee: fallbackPrice,
+    admissionFee,
     ...(fallbackDurationType === "CUSTOM" ? { customDurationDays } : {}),
     status,
   });

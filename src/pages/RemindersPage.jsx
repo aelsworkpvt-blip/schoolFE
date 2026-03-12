@@ -9,6 +9,7 @@ import {
   MenuItem,
   Paper,
   Select,
+  Snackbar,
   Stack,
   TextField,
 } from "@mui/material";
@@ -170,12 +171,6 @@ function RemindersPage() {
         }
       />
       <Stack spacing={2}>
-        {pageError ? <Alert severity="error" onClose={() => setPageError("")}>{pageError}</Alert> : null}
-        {successMessage ? (
-          <Alert severity="success" onClose={() => setSuccessMessage("")}>
-            {successMessage}
-          </Alert>
-        ) : null}
         {error ? <Alert severity="error">{error}</Alert> : null}
         <Paper sx={{ p: 2 }}>
           <Grid container spacing={2}>
@@ -221,6 +216,38 @@ function RemindersPage() {
           emptyMessage="No reminders found."
         />
       </Stack>
+      <Snackbar
+        open={Boolean(pageError)}
+        autoHideDuration={5000}
+        onClose={() => setPageError("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setPageError("")}
+          severity="error"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {pageError}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={Boolean(successMessage)}
+        autoHideDuration={3500}
+        onClose={() => setSuccessMessage("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setSuccessMessage("")}
+          severity="success"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {successMessage}
+        </Alert>
+      </Snackbar>
     </>
   );
 }

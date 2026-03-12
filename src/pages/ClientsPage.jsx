@@ -9,15 +9,19 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormHelperText,
   Grid,
   IconButton,
   InputLabel,
   MenuItem,
   Paper,
   Select,
+  Snackbar,
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import {
   Add,
@@ -36,7 +40,7 @@ import {
   updateClientStatus,
 } from "../api/services/clientService";
 import { getPrograms } from "../api/services/programService";
-import { getClientPayments } from "../api/services/paymentService";
+import { getClientPayments, markPaymentPaid } from "../api/services/paymentService";
 import {
   ATTENDANCE_STATUSES,
   DURATION_TYPES,
@@ -107,6 +111,153 @@ function getAttendanceStatusColor(value) {
   return "default";
 }
 
+function getOverdueDaysForPayment(item = {}) {
+  const status = String(item.status || "").toUpperCase();
+  if (status === "PAID") {
+    return 0;
+  }
+  const knownOverdueDays = Number(item.overdueDays);
+  if (Number.isFinite(knownOverdueDays)) {
+    return Math.max(0, knownOverdueDays);
+  }
+  const dueDateValue = item.dueDate || item.nextDueDate || item.nextPaymentDate;
+  if (!dueDateValue) {
+    return 0;
+  }
+  const dueDate = new Date(dueDateValue);
+  if (Number.isNaN(dueDate.getTime())) {
+    return 0;
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  dueDate.setHours(0, 0, 0, 0);
+  const diffInDays = Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+  return Math.max(0, diffInDays);
+}
+
+function normalizeDurationType(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toUpperCase();
+  if (normalized === "YEARLY") {
+    return "ANNUAL";
+  }
+  return DURATION_TYPES.includes(normalized) ? normalized : "MONTHLY";
+}
+
+function getProgramAvailableDurations(program) {
+  return (
+    Array.isArray(program?.availableDurations) && program.availableDurations.length
+      ? program.availableDurations
+      : program?.durationType
+        ? [program.durationType]
+        : DURATION_TYPES
+  )
+    .map((duration) => String(duration || "").toUpperCase())
+    .filter((duration, index, source) => DURATION_TYPES.includes(duration) && source.indexOf(duration) === index);
+}
+
+function getProgramFeeByDuration(program, durationType) {
+  if (!program) {
+    return null;
+  }
+  const normalized = normalizeDurationType(durationType);
+  const rawValue =
+    normalized === "WEEKLY"
+      ? program.weeklyPrice
+      : normalized === "MONTHLY"
+        ? program.monthlyPrice
+        : normalized === "QUARTERLY"
+          ? program.quarterlyPrice
+          : normalized === "ANNUAL"
+            ? program.annualPrice
+            : normalized === "CUSTOM"
+              ? program.customPrice
+              : program.price;
+  const parsed = Number(rawValue);
+  if (Number.isFinite(parsed) && parsed >= 0) {
+    return parsed;
+  }
+  const fallback = Number(program.price);
+  return Number.isFinite(fallback) && fallback >= 0 ? fallback : null;
+}
+
+function getProgramAdmissionFee(program) {
+  const parsed = Number(program?.admissionFee);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function parseDay(value) {
+  if (!value) {
+    return null;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  parsed.setHours(0, 0, 0, 0);
+  return parsed;
+}
+
+function resolvePaymentAnchorDate(row = {}) {
+  return row.paymentDate || row.cycleStartDate || row.dueDate || row.nextPaymentDate || row.createdAt || "";
+}
+
+function getAdmissionPaymentCandidate(rows = [], joinDate = "") {
+  const unpaidRows = rows.filter((row) => {
+    return row?.id && !row?.paidDate && !row?.paidAt;
+  });
+  if (!unpaidRows.length) {
+    return null;
+  }
+
+  const joinDay = parseDay(joinDate);
+  if (!joinDay) {
+    return unpaidRows[0];
+  }
+
+  return unpaidRows
+    .map((row) => {
+      const anchor = parseDay(resolvePaymentAnchorDate(row));
+      const distance = anchor ? Math.abs(anchor.getTime() - joinDay.getTime()) : Number.MAX_SAFE_INTEGER;
+      return { row, distance };
+    })
+    .sort((a, b) => a.distance - b.distance)[0]?.row;
+}
+
+function getLatestPaidPayment(rows = []) {
+  const paidRows = rows.filter((row) => {
+    const status = String(row?.status || "").toUpperCase();
+    return status === "PAID" || Boolean(row?.paidDate || row?.paidAt);
+  });
+  if (!paidRows.length) {
+    return null;
+  }
+
+  const getSortTime = (row = {}) => {
+    const candidates = [
+      row.paidDate,
+      row.paidAt,
+      row.updatedAt,
+      row.paymentDate,
+      row.dueDate,
+      row.nextPaymentDate,
+      row.createdAt,
+    ];
+    for (const value of candidates) {
+      const parsed = new Date(value || "");
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.getTime();
+      }
+    }
+    return 0;
+  };
+
+  return paidRows
+    .slice()
+    .sort((left, right) => getSortTime(right) - getSortTime(left))[0];
+}
+
 function mergeMembershipData(client = {}, membership = {}) {
   const membershipState = membership.membershipState || client.membershipState || client.status || "ACTIVE";
   const paymentStatus = membership.paymentStatus || client.paymentStatus || "";
@@ -172,27 +323,45 @@ function ClientFormDialog({
   onSubmit,
   form,
   setForm,
+  errors,
+  setErrors,
   programs,
   isEditing,
   submitting,
 }) {
-  const updateField = (name, value) => setForm((prev) => ({ ...prev, [name]: value }));
+  const updateField = (name, value) => {
+    setForm((prev) => ({ ...prev, [name]: value }));
+    setErrors((prev) => {
+      if (!prev[name]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  };
   const selectedProgram = programs.find((program) => String(program.id) === String(form.programId));
-  const availableDurations = (
-    Array.isArray(selectedProgram?.availableDurations) && selectedProgram.availableDurations.length
-      ? selectedProgram.availableDurations
-      : selectedProgram?.durationType
-        ? [selectedProgram.durationType]
-        : DURATION_TYPES
-  )
-    .map((duration) => String(duration || "").toUpperCase())
-    .filter((duration, index, source) => DURATION_TYPES.includes(duration) && source.indexOf(duration) === index);
+  const availableDurations = getProgramAvailableDurations(selectedProgram);
   const selectedDuration = String(form.durationType || "").toUpperCase();
+  const billingDuration = availableDurations.includes(selectedDuration)
+    ? selectedDuration
+    : availableDurations[0] || "MONTHLY";
+  const programFee = getProgramFeeByDuration(selectedProgram, billingDuration);
+  const admissionFee = getProgramAdmissionFee(selectedProgram);
+  const admissionTotal = programFee === null ? null : programFee + admissionFee;
   const showCustomDuration = selectedDuration === "CUSTOM";
   const customDurationValue = Number(form.customDurationDays);
   const customDurationInvalid =
     showCustomDuration &&
     (!Number.isInteger(customDurationValue) || customDurationValue <= 0 || customDurationValue > 3650);
+  const customDurationHasError =
+    Boolean(errors.customDurationDays) ||
+    (String(form.customDurationDays || "").trim() !== "" && customDurationInvalid);
+  const customDurationHelperText = errors.customDurationDays
+    ? errors.customDurationDays
+    : customDurationInvalid
+      ? "Enter a valid custom duration between 1 and 3650 days."
+      : "Required for custom duration.";
 
   return (
     <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md">
@@ -206,6 +375,8 @@ function ClientFormDialog({
               onChange={(e) => updateField("fullName", e.target.value)}
               fullWidth
               required
+              error={Boolean(errors.fullName)}
+              helperText={errors.fullName || ""}
             />
           </Grid>
           <Grid item xs={12} md={6}>
@@ -215,6 +386,8 @@ function ClientFormDialog({
               onChange={(e) => updateField("phoneNumber", e.target.value)}
               fullWidth
               required
+              error={Boolean(errors.phoneNumber)}
+              helperText={errors.phoneNumber || ""}
             />
           </Grid>
           <Grid item xs={12} md={6}>
@@ -242,10 +415,12 @@ function ClientFormDialog({
               fullWidth
               InputLabelProps={{ shrink: true }}
               required
+              error={Boolean(errors.joinDate)}
+              helperText={errors.joinDate || ""}
             />
           </Grid>
           <Grid item xs={12} md={6}>
-            <FormControl fullWidth required>
+            <FormControl fullWidth required error={Boolean(errors.programId)}>
               <InputLabel>Program / Package</InputLabel>
               <Select
                 label="Program / Package"
@@ -255,19 +430,7 @@ function ClientFormDialog({
                   const nextProgram = programs.find(
                     (program) => String(program.id) === String(nextProgramId)
                   );
-                  const nextDurations = (
-                    Array.isArray(nextProgram?.availableDurations) &&
-                    nextProgram.availableDurations.length
-                      ? nextProgram.availableDurations
-                      : nextProgram?.durationType
-                        ? [nextProgram.durationType]
-                        : DURATION_TYPES
-                  )
-                    .map((duration) => String(duration || "").toUpperCase())
-                    .filter(
-                      (duration, index, source) =>
-                        DURATION_TYPES.includes(duration) && source.indexOf(duration) === index
-                    );
+                  const nextDurations = getProgramAvailableDurations(nextProgram);
                   const nextDurationType = nextDurations.includes(selectedDuration)
                     ? selectedDuration
                     : nextDurations[0] || "MONTHLY";
@@ -278,18 +441,48 @@ function ClientFormDialog({
                     customDurationDays:
                       nextDurationType === "CUSTOM" ? prev.customDurationDays : "",
                   }));
+                  setErrors((prev) => {
+                    if (!prev.programId && !prev.durationType && !prev.customDurationDays) {
+                      return prev;
+                    }
+                    const next = { ...prev };
+                    delete next.programId;
+                    delete next.durationType;
+                    if (nextDurationType !== "CUSTOM") {
+                      delete next.customDurationDays;
+                    }
+                    return next;
+                  });
                 }}
               >
-                {programs.map((program) => (
-                  <MenuItem key={program.id} value={program.id}>
-                    {program.name}
-                  </MenuItem>
-                ))}
+                {programs.map((program) => {
+                  const programDurations = getProgramAvailableDurations(program);
+                  const displayDuration = programDurations.includes(selectedDuration)
+                    ? selectedDuration
+                    : programDurations[0] || "MONTHLY";
+                  const displayFee = getProgramFeeByDuration(program, displayDuration);
+                  const displayAdmissionFee = getProgramAdmissionFee(program);
+                  return (
+                    <MenuItem key={program.id} value={program.id}>
+                      <Stack spacing={0.2}>
+                        <Typography variant="body2" fontWeight={600}>
+                          {program.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {displayFee === null
+                            ? `Admission ${formatCurrency(displayAdmissionFee)}`
+                            : `${formatCurrency(displayFee)} + Admission ${formatCurrency(displayAdmissionFee)}`}
+                        </Typography>
+                      </Stack>
+                    </MenuItem>
+                  );
+                })}
               </Select>
+              {errors.programId ? <FormHelperText>{errors.programId}</FormHelperText> : null}
             </FormControl>
           </Grid>
           <Grid item xs={12} md={6}>
-            <FormControl fullWidth required>
+            <FormControl fullWidth required error={Boolean(errors.durationType)}>
               <InputLabel>Duration</InputLabel>
               <Select
                 label="Duration"
@@ -301,6 +494,17 @@ function ClientFormDialog({
                     durationType: nextDuration,
                     customDurationDays: nextDuration === "CUSTOM" ? prev.customDurationDays : "",
                   }));
+                  setErrors((prev) => {
+                    if (!prev.durationType && !prev.customDurationDays) {
+                      return prev;
+                    }
+                    const next = { ...prev };
+                    delete next.durationType;
+                    if (nextDuration !== "CUSTOM") {
+                      delete next.customDurationDays;
+                    }
+                    return next;
+                  });
                 }}
               >
                 {availableDurations.map((duration) => (
@@ -309,6 +513,7 @@ function ClientFormDialog({
                   </MenuItem>
                 ))}
               </Select>
+              {errors.durationType ? <FormHelperText>{errors.durationType}</FormHelperText> : null}
             </FormControl>
           </Grid>
           {showCustomDuration ? (
@@ -320,12 +525,8 @@ function ClientFormDialog({
                 onChange={(event) => updateField("customDurationDays", event.target.value)}
                 fullWidth
                 required
-                error={customDurationInvalid}
-                helperText={
-                  customDurationInvalid
-                    ? "Enter a valid custom duration between 1 and 3650 days."
-                    : "Required for custom duration."
-                }
+                error={customDurationHasError}
+                helperText={customDurationHelperText}
                 inputProps={{ min: 1, max: 3650, step: 1 }}
               />
             </Grid>
@@ -339,6 +540,28 @@ function ClientFormDialog({
               />
             </Grid>
           )}
+          <Grid item xs={12} md={6}>
+            <TextField
+              label="Joining Fee"
+              value={admissionTotal === null ? "-" : formatCurrency(admissionTotal)}
+              fullWidth
+              InputProps={{ readOnly: true }}
+              helperText={
+                programFee === null
+                  ? "Select a program and duration to see joining fee."
+                  : `${formatCurrency(programFee)} + ${formatCurrency(admissionFee)}`
+              }
+            />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <TextField
+              label="Regular Fee"
+              value={programFee === null ? "-" : formatCurrency(programFee)}
+              fullWidth
+              InputProps={{ readOnly: true }}
+              helperText="From next cycle onward"
+            />
+          </Grid>
           <Grid item xs={12} md={4}>
             <FormControl fullWidth>
               <InputLabel>Gender</InputLabel>
@@ -388,16 +611,14 @@ function ClientFormDialog({
               fullWidth
             />
           </Grid>
-          <Grid item xs={12}>
-            <TextField
-              label="Notes"
-              value={form.notes}
-              onChange={(e) => updateField("notes", e.target.value)}
-              fullWidth
-              multiline
-              minRows={3}
-            />
-          </Grid>
+	          <Grid item xs={12}>
+	            <TextField
+	              label="Notes"
+	              value={form.notes}
+	              onChange={(e) => updateField("notes", e.target.value)}
+	              fullWidth
+	            />
+	          </Grid>
         </Grid>
       </DialogContent>
       <DialogActions>
@@ -414,6 +635,7 @@ function ClientDetailsDialog({
   open,
   onClose,
   client,
+  programs,
   paymentRows,
   loadingPayments,
   onEdit,
@@ -422,156 +644,248 @@ function ClientDetailsDialog({
   onRefreshMembershipStatus,
   canBlockClient,
 }) {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const effectiveMembershipStatus =
+    client?.status === "INACTIVE" ? "BLOCKED" : client?.membershipStatus || "UNKNOWN";
+  const selectedProgram = programs.find(
+    (program) => String(program.id) === String(client?.programId || client?.program?.id || "")
+  );
+  const clientDuration = normalizeDurationType(client?.durationType || client?.paymentCycle || "MONTHLY");
+  const clientProgramFee = getProgramFeeByDuration(selectedProgram, clientDuration);
+  const clientAdmissionFee = getProgramAdmissionFee(selectedProgram);
+  const clientJoiningFee = clientProgramFee === null ? null : clientProgramFee + clientAdmissionFee;
+
   return (
-    <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md">
+    <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md" scroll="body">
       <DialogTitle>Client Details</DialogTitle>
-      <DialogContent dividers>
+      <DialogContent dividers sx={{ overflowY: "visible", pb: isMobile ? 10 : 2 }}>
         {!client ? (
           <Typography color="text.secondary">No details available.</Typography>
         ) : (
           <Stack spacing={2}>
             <Grid container spacing={2}>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Full Name
-                </Typography>
-                <Typography fontWeight={600}>{client.fullName || "-"}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Member Code
-                </Typography>
-                <Typography fontWeight={600}>{client.memberCode || "-"}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Phone
-                </Typography>
-                <Typography>{client.phoneNumber || client.phone || "-"}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Program
-                </Typography>
-                <Typography>{client.program?.name || client.programName || "-"}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Duration
-                </Typography>
-                <Typography>{client.durationType || client.paymentCycle || "-"}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Next Payment Date
-                </Typography>
-                <Typography>{formatDate(client.nextPaymentDate)}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Membership Status
-                </Typography>
-                <Chip
-                  size="small"
-                  label={client.membershipStatus || "UNKNOWN"}
-                  color={getMembershipStatusColor(client.membershipStatus)}
-                  variant="filled"
-                />
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Attendance Status
-                </Typography>
-                <Chip
-                  size="small"
-                  label={client.attendanceStatus || "UNKNOWN"}
-                  color={getAttendanceStatusColor(client.attendanceStatus)}
-                  variant="filled"
-                />
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Next Due Date
-                </Typography>
-                <Typography>{formatDate(client.nextDueDate || client.nextPaymentDate)}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Outstanding
-                </Typography>
-                <Typography>{formatCurrency(client.totalOutstanding || 0)}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Overdue Months
-                </Typography>
-                <Typography>{client.overdueMonths ?? 0}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Payment Signal
-                </Typography>
-                <Typography>{client.paymentStatus || "-"}</Typography>
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <Typography variant="body2" color="text.secondary">
-                  Last Attendance
-                </Typography>
-                <Typography>{formatDate(client.lastAttendanceDate)}</Typography>
-              </Grid>
-              {client.statusReason ? (
-                <Grid item xs={12}>
-                  <Typography variant="body2" color="text.secondary">
-                    Reason
-                  </Typography>
-                  <Typography>{client.statusReason}</Typography>
+              <Grid item xs={12} lg={8}>
+                <Grid container spacing={2}>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Full Name
+                    </Typography>
+                    <Typography fontWeight={600}>{client.fullName || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Member Code
+                    </Typography>
+                    <Typography fontWeight={600}>{client.memberCode || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Phone
+                    </Typography>
+                    <Typography>{client.phoneNumber || client.phone || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      WhatsApp Number
+                    </Typography>
+                    <Typography>{client.whatsappNumber || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Email
+                    </Typography>
+                    <Typography>{client.email || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Join Date
+                    </Typography>
+                    <Typography>{formatDate(client.joinDate)}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Program
+                    </Typography>
+                    <Typography>{client.program?.name || client.programName || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Duration
+                    </Typography>
+                    <Typography>{client.durationType || client.paymentCycle || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Joining Fee
+                    </Typography>
+                    <Typography>{clientJoiningFee === null ? "-" : formatCurrency(clientJoiningFee)}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Regular Fee
+                    </Typography>
+                    <Typography>{clientProgramFee === null ? "-" : formatCurrency(clientProgramFee)}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Next Payment Date
+                    </Typography>
+                    <Typography>{formatDate(client.nextPaymentDate)}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Membership Status
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={effectiveMembershipStatus}
+                      color={getMembershipStatusColor(effectiveMembershipStatus)}
+                      variant="filled"
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Attendance Status
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={client.attendanceStatus || "UNKNOWN"}
+                      color={getAttendanceStatusColor(client.attendanceStatus)}
+                      variant="filled"
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Next Due Date
+                    </Typography>
+                    <Typography>{formatDate(client.nextDueDate || client.nextPaymentDate)}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Outstanding
+                    </Typography>
+                    <Typography>{formatCurrency(client.totalOutstanding || 0)}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Overdue Months
+                    </Typography>
+                    <Typography>{client.overdueMonths ?? 0}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Payment Signal
+                    </Typography>
+                    <Typography>{client.paymentStatus || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Last Attendance
+                    </Typography>
+                    <Typography>{formatDate(client.lastAttendanceDate)}</Typography>
+                  </Grid>
                 </Grid>
-              ) : null}
+              </Grid>
+              <Grid item xs={12} lg={4}>
+                <Grid container spacing={2}>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Gender
+                    </Typography>
+                    <Typography>{client.gender || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Age
+                    </Typography>
+                    <Typography>{client.age !== "" && client.age !== null && client.age !== undefined ? client.age : "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Emergency Number
+                    </Typography>
+                    <Typography>{client.emergencyContact || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Address
+                    </Typography>
+                    <Typography>{client.address || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Notes
+                    </Typography>
+                    <Typography sx={{ whiteSpace: "pre-wrap" }}>{client.notes || "-"}</Typography>
+                  </Grid>
+                </Grid>
+              </Grid>
             </Grid>
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1} flexWrap="wrap">
-              <Button size="small" variant="outlined" onClick={() => onRefreshMembershipStatus(client)}>
-                Refresh Status
-              </Button>
-              {canBlockClient ? (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color={client.status === "ACTIVE" ? "error" : "success"}
-                  disabled={togglingStatus}
-                  onClick={() => onToggleStatus(client)}
-                >
-                  {togglingStatus
-                    ? "Updating..."
-                    : client.status === "ACTIVE"
-                      ? "Block"
-                      : "Unblock"}
+            {!isMobile ? (
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={1} flexWrap="wrap">
+                <Button size="small" variant="outlined" onClick={() => onRefreshMembershipStatus(client)}>
+                  Refresh Status
                 </Button>
-              ) : null}
-            </Stack>
+                {canBlockClient ? (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color={client.status === "ACTIVE" ? "error" : "success"}
+                    disabled={togglingStatus}
+                    onClick={() => onToggleStatus(client)}
+                  >
+                    {togglingStatus
+                      ? "Updating..."
+                      : client.status === "ACTIVE"
+                        ? "Block"
+                        : "Unblock"}
+                  </Button>
+                ) : null}
+              </Stack>
+            ) : null}
             <Box>
               <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                Payment History
+                Last Paid Payment
               </Typography>
               {loadingPayments ? (
-                <Typography color="text.secondary">Loading payment history...</Typography>
+                <Typography color="text.secondary">Loading client payments...</Typography>
               ) : paymentRows.length ? (
                 <Stack spacing={1}>
                   {paymentRows.map((item) => (
                     <Paper key={item.id} sx={{ p: 1.5 }}>
                       <Grid container spacing={1}>
-                        <Grid item xs={12} md={4}>
+                        <Grid item xs={12} sm={6} md={2}>
+                          <Typography variant="body2" color="text.secondary">
+                            Next Payment Date
+                          </Typography>
+                          <Typography>{formatDate(item.nextPaymentDate)}</Typography>
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={2}>
                           <Typography variant="body2" color="text.secondary">
                             Due Date
                           </Typography>
                           <Typography>{formatDate(item.dueDate)}</Typography>
                         </Grid>
-                        <Grid item xs={12} md={4}>
+                        <Grid item xs={12} sm={6} md={2}>
+                          <Typography variant="body2" color="text.secondary">
+                            Overdue Days
+                          </Typography>
+                          <Typography>{getOverdueDaysForPayment(item)}</Typography>
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={2}>
                           <Typography variant="body2" color="text.secondary">
                             Amount
                           </Typography>
                           <Typography>{formatCurrency(item.amount)}</Typography>
                         </Grid>
-                        <Grid item xs={12} md={4}>
+                        <Grid item xs={12} sm={6} md={2}>
+                          <Typography variant="body2" color="text.secondary">
+                            Duration
+                          </Typography>
+                          <Typography>{item.durationType || item.paymentCycle || "-"}</Typography>
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={2}>
                           <Typography variant="body2" color="text.secondary">
                             Status
                           </Typography>
@@ -592,13 +906,44 @@ function ClientDetailsDialog({
                   ))}
                 </Stack>
               ) : (
-                <Typography color="text.secondary">No payment history found.</Typography>
+                <Typography color="text.secondary">No paid payments found for this client.</Typography>
               )}
             </Box>
           </Stack>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions
+        sx={
+          isMobile
+            ? {
+                position: "sticky",
+                bottom: 0,
+                zIndex: 2,
+                borderTop: "1px solid",
+                borderColor: "divider",
+                backgroundColor: "background.paper",
+                px: 2,
+                py: 1.25,
+                gap: 1,
+              }
+            : undefined
+        }
+      >
+        {isMobile && client && canBlockClient ? (
+          <Button
+            size="small"
+            variant="outlined"
+            color={client.status === "ACTIVE" ? "error" : "success"}
+            disabled={togglingStatus}
+            onClick={() => onToggleStatus(client)}
+          >
+            {togglingStatus
+              ? "Updating..."
+              : client.status === "ACTIVE"
+                ? "Block"
+                : "Unblock"}
+          </Button>
+        ) : null}
         {client ? (
           <Button variant="outlined" startIcon={<Edit />} onClick={() => onEdit(client)}>
             Edit
@@ -617,6 +962,7 @@ function ClientsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [formData, setFormData] = useState(defaultClientForm);
+  const [formErrors, setFormErrors] = useState({});
   const [editingClientId, setEditingClientId] = useState(null);
   const [selectedClient, setSelectedClient] = useState(null);
   const [programs, setPrograms] = useState([]);
@@ -709,7 +1055,13 @@ function ClientsPage() {
   const openAddDialog = () => {
     setEditingClientId(null);
     setFormData(defaultClientForm);
+    setFormErrors({});
     setFormOpen(true);
+  };
+
+  const closeFormDialog = () => {
+    setFormOpen(false);
+    setFormErrors({});
   };
 
   const openEditDialog = async (row) => {
@@ -725,6 +1077,7 @@ function ClientsPage() {
         customDurationDays: detail.customDurationDays || "",
         joinDate: detail.joinDate ? String(detail.joinDate).slice(0, 10) : "",
       });
+      setFormErrors({});
       setFormOpen(true);
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to fetch client details"));
@@ -760,13 +1113,32 @@ function ClientsPage() {
     setLoadingPayments(true);
     setPaymentRows([]);
     try {
-      const [detail, payments, membershipStatus] = await Promise.all([
+      const [detail, membershipStatus] = await Promise.all([
         getClientById(row.id),
-        getClientPayments(row.id, { page: 0, limit: 8, sortBy: "dueDate", sortOrder: "desc" }),
         fetchClientMembershipStatus(row.id),
       ]);
+      let latestPaidRows = [];
+      try {
+        const latestPaidResult = await getClientPayments(row.id, {
+          page: 0,
+          limit: 1,
+          sortBy: "paidDate",
+          sortOrder: "desc",
+          filters: { status: "PAID" },
+        });
+        latestPaidRows = latestPaidResult?.rows || [];
+      } catch {
+        const fallbackResult = await getClientPayments(row.id, {
+          page: 0,
+          limit: 100,
+          sortBy: "dueDate",
+          sortOrder: "desc",
+        });
+        const latestPaid = getLatestPaidPayment(fallbackResult?.rows || []);
+        latestPaidRows = latestPaid ? [latestPaid] : [];
+      }
       setSelectedClient(mergeMembershipData(detail, membershipStatus || {}));
-      setPaymentRows(payments.rows || []);
+      setPaymentRows(latestPaidRows);
       setDetailOpen(true);
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to load client details"));
@@ -778,23 +1150,37 @@ function ClientsPage() {
   const handleSaveClient = async () => {
     setPageError("");
     setSuccessMessage("");
-    const requiredFields = [
-      formData.fullName,
-      formData.phoneNumber,
-      formData.joinDate,
-      formData.programId,
-      formData.durationType,
-    ];
-    if (requiredFields.some((value) => !value)) {
-      setPageError("Please fill all mandatory fields.");
-      return;
+    const validationErrors = {};
+    if (!String(formData.fullName || "").trim()) {
+      validationErrors.fullName = "Full Name is required.";
+    }
+    if (!String(formData.phoneNumber || "").trim()) {
+      validationErrors.phoneNumber = "Phone Number is required.";
+    }
+    if (!formData.joinDate) {
+      validationErrors.joinDate = "Join Date is required.";
+    }
+    if (!formData.programId) {
+      validationErrors.programId = "Program / Package is required.";
+    }
+    if (!formData.durationType) {
+      validationErrors.durationType = "Duration is required.";
     }
     const customDurationDays = Number(formData.customDurationDays);
     if (
       formData.durationType === "CUSTOM" &&
       (!Number.isInteger(customDurationDays) || customDurationDays <= 0 || customDurationDays > 3650)
     ) {
-      setPageError("Custom duration days is required and must be between 1 and 3650.");
+      validationErrors.customDurationDays =
+        "Custom duration days is required and must be between 1 and 3650.";
+    }
+    setFormErrors(validationErrors);
+    if (Object.keys(validationErrors).length > 0) {
+      setPageError(
+        Object.keys(validationErrors).length === 1 && validationErrors.customDurationDays
+          ? validationErrors.customDurationDays
+          : "Please fill all mandatory fields."
+      );
       return;
     }
     setSubmitting(true);
@@ -812,10 +1198,47 @@ function ClientsPage() {
         await updateClient(editingClientId, payload);
         setSuccessMessage("Client updated successfully.");
       } else {
-        await createClient(payload);
-        setSuccessMessage("Client added successfully.");
+        const createdClient = await createClient(payload);
+        let admissionMarkedPaid = false;
+        let admissionAutoPayFailed = false;
+        if (createdClient?.id) {
+          try {
+            const paymentList = await getClientPayments(createdClient.id, {
+              page: 0,
+              limit: 20,
+              sortBy: "dueDate",
+              sortOrder: "asc",
+            });
+            const admissionPayment = getAdmissionPaymentCandidate(paymentList?.rows || [], formData.joinDate);
+            if (admissionPayment?.id) {
+              const paidAt = formData.joinDate
+                ? new Date(`${formData.joinDate}T00:00:00`).toISOString()
+                : new Date().toISOString();
+              await markPaymentPaid(admissionPayment.id, {
+                paymentMethod: "CASH",
+                paidDate: paidAt,
+                paidAt,
+                reference: `ADM-${Date.now()}`,
+              });
+              admissionMarkedPaid = true;
+            } else {
+              const alreadyPaid = (paymentList?.rows || []).some((row) => row?.paidDate || row?.paidAt);
+              admissionMarkedPaid = alreadyPaid;
+              admissionAutoPayFailed = !alreadyPaid;
+            }
+          } catch (paymentErr) {
+            admissionAutoPayFailed = true;
+          }
+        }
+        if (admissionMarkedPaid) {
+          setSuccessMessage("Client added and admission payment marked as paid.");
+        } else if (admissionAutoPayFailed) {
+          setSuccessMessage("Client added. Admission auto-payment failed; please mark it from Payments.");
+        } else {
+          setSuccessMessage("Client added successfully.");
+        }
       }
-      setFormOpen(false);
+      closeFormDialog();
       reload();
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to save client"));
@@ -835,11 +1258,32 @@ function ClientsPage() {
     try {
       await updateClientStatus(row.id, nextStatus);
       setSuccessMessage(nextStatus === "INACTIVE" ? "Client blocked." : "Client unblocked.");
+      const optimisticMembershipStatus =
+        nextStatus === "INACTIVE"
+          ? "BLOCKED"
+          : row.membershipStatus === "BLOCKED"
+            ? "ACTIVE"
+            : row.membershipStatus || "ACTIVE";
       setSelectedClient((prev) =>
         prev?.id === row.id
-          ? mergeMembershipData({ ...prev, status: nextStatus }, {})
+          ? mergeMembershipData(
+              {
+                ...prev,
+                status: nextStatus,
+                membershipStatus: optimisticMembershipStatus,
+              },
+              {}
+            )
           : prev
       );
+      const membership = await fetchClientMembershipStatus(row.id);
+      if (membership) {
+        setSelectedClient((prev) =>
+          prev?.id === row.id
+            ? mergeMembershipData({ ...prev, status: nextStatus }, membership)
+            : prev
+        );
+      }
       reload();
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to change client status"));
@@ -1014,17 +1458,22 @@ function ClientsPage() {
             <Typography variant="caption" color="text.secondary" noWrap>
               {`${row.memberCode || "-"} | ${row.phoneNumber || row.phone || "-"}`}
             </Typography>
-            <Stack direction="row" spacing={1} alignItems="center" mt={0.45}>
+            <Stack direction="row" spacing={1} alignItems="center" mt={0.45} flexWrap="wrap">
               <Typography variant="caption" color="text.secondary">
                 Next: {formatDate(row.nextPaymentDate, "DD MMM")}
               </Typography>
-              <Chip
-                size="small"
-                label={attendanceStatus}
-                color={getAttendanceStatusColor(attendanceStatus)}
-                variant="filled"
-                sx={{ height: 20, "& .MuiChip-label": { px: 0.8, fontSize: "0.58rem" } }}
-              />
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Typography variant="caption" color="text.secondary">
+                  Attendance:
+                </Typography>
+                <Chip
+                  size="small"
+                  label={attendanceStatus}
+                  color={getAttendanceStatusColor(attendanceStatus)}
+                  variant="filled"
+                  sx={{ height: 20, "& .MuiChip-label": { px: 0.8, fontSize: "0.58rem" } }}
+                />
+              </Stack>
             </Stack>
           </Box>
         </Stack>
@@ -1044,12 +1493,6 @@ function ClientsPage() {
         }
       />
       <Stack spacing={2}>
-        {pageError ? <Alert severity="error" onClose={() => setPageError("")}>{pageError}</Alert> : null}
-        {successMessage ? (
-          <Alert severity="success" onClose={() => setSuccessMessage("")}>
-            {successMessage}
-          </Alert>
-        ) : null}
         {error ? <Alert severity="error">{error}</Alert> : null}
         <Paper sx={{ p: 2 }}>
           <Grid container spacing={2}>
@@ -1115,10 +1558,12 @@ function ClientsPage() {
       </Stack>
       <ClientFormDialog
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={closeFormDialog}
         onSubmit={handleSaveClient}
         form={formData}
         setForm={setFormData}
+        errors={formErrors}
+        setErrors={setFormErrors}
         programs={programs}
         isEditing={Boolean(editingClientId)}
         submitting={submitting}
@@ -1127,6 +1572,7 @@ function ClientsPage() {
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
         client={selectedClient}
+        programs={programs}
         paymentRows={paymentRows}
         loadingPayments={loadingPayments}
         onEdit={(client) => {
@@ -1138,6 +1584,38 @@ function ClientsPage() {
         onRefreshMembershipStatus={refreshMembershipStatus}
         canBlockClient={Boolean(statusPolicy.allowBlockedStatus)}
       />
+      <Snackbar
+        open={Boolean(pageError)}
+        autoHideDuration={5000}
+        onClose={() => setPageError("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setPageError("")}
+          severity="error"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {pageError}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={Boolean(successMessage)}
+        autoHideDuration={3500}
+        onClose={() => setSuccessMessage("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setSuccessMessage("")}
+          severity="success"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {successMessage}
+        </Alert>
+      </Snackbar>
     </>
   );
 }

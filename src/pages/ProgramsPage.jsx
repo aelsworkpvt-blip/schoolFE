@@ -9,12 +9,14 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormHelperText,
   Grid,
   IconButton,
   InputLabel,
   MenuItem,
   Paper,
   Select,
+  Snackbar,
   Stack,
   Switch,
   TextField,
@@ -47,6 +49,7 @@ const defaultProgramForm = {
   quarterlyPrice: "",
   annualPrice: "",
   customPrice: "",
+  admissionFee: "",
   customDurationDays: "",
   activeStatus: true,
 };
@@ -57,6 +60,17 @@ function parseOptionalPositiveNumber(value) {
   }
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) {
+    return NaN;
+  }
+  return parsed;
+}
+
+function parseOptionalNonNegativeNumber(value) {
+  if (value === "" || value === null || value === undefined) {
+    return undefined;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
     return NaN;
   }
   return parsed;
@@ -97,9 +111,50 @@ function getPricingEntries(program = {}) {
   });
 }
 
-function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, editing }) {
-  const update = (name, value) => setForm((prev) => ({ ...prev, [name]: value }));
+function ProgramFormDialog({
+  open,
+  onClose,
+  onSubmit,
+  form,
+  setForm,
+  errors,
+  setErrors,
+  loading,
+  editing,
+}) {
+  const update = (name, value) => {
+    setForm((prev) => ({ ...prev, [name]: value }));
+    setErrors((prev) => {
+      const shouldClearPricingGroup = PRICE_FIELDS.some((field) => field.key === name);
+      const shouldClearCustomDuration = name === "customPrice" && value === "";
+      if (
+        !prev[name] &&
+        !prev.pricingGroup &&
+        !(shouldClearCustomDuration && prev.customDurationDays)
+      ) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[name];
+      if (shouldClearPricingGroup) {
+        delete next.pricingGroup;
+      }
+      if (shouldClearCustomDuration) {
+        delete next.customDurationDays;
+      }
+      return next;
+    });
+  };
   const customPriceEnabled = form.customPrice !== "";
+  const parsedCustomDurationDays = parseRequiredDurationDays(form.customDurationDays);
+  const customDurationInvalid =
+    customPriceEnabled &&
+    String(form.customDurationDays || "").trim() !== "" &&
+    Number.isNaN(parsedCustomDurationDays);
+  const customDurationHasError = Boolean(errors.customDurationDays) || customDurationInvalid;
+  const customDurationHelperText = errors.customDurationDays
+    ? errors.customDurationDays
+    : "Required when Custom Price is set (1 to 3650 days).";
 
   return (
     <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md">
@@ -113,6 +168,8 @@ function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, ed
               onChange={(event) => update("name", event.target.value)}
               fullWidth
               required
+              error={Boolean(errors.name)}
+              helperText={errors.name || ""}
             />
           </Grid>
           <Grid item xs={12}>
@@ -129,6 +186,11 @@ function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, ed
             <Typography variant="subtitle2" color="text.secondary">
               Duration Pricing
             </Typography>
+            {errors.pricingGroup ? (
+              <FormHelperText error sx={{ ml: 0 }}>
+                {errors.pricingGroup}
+              </FormHelperText>
+            ) : null}
           </Grid>
           {PRICE_FIELDS.map((field) => (
             <Grid item xs={12} md={6} key={field.key}>
@@ -139,9 +201,23 @@ function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, ed
                 onChange={(event) => update(field.key, event.target.value)}
                 fullWidth
                 inputProps={{ min: 0, step: "0.01" }}
+                error={Boolean(errors[field.key])}
+                helperText={errors[field.key] || ""}
               />
             </Grid>
           ))}
+          <Grid item xs={12} md={6}>
+            <TextField
+              type="number"
+              label="Admission Fee"
+              value={form.admissionFee}
+              onChange={(event) => update("admissionFee", event.target.value)}
+              fullWidth
+              inputProps={{ min: 0, step: "0.01" }}
+              error={Boolean(errors.admissionFee)}
+              helperText={errors.admissionFee || ""}
+            />
+          </Grid>
           {customPriceEnabled ? (
             <Grid item xs={12} md={6}>
               <TextField
@@ -151,8 +227,9 @@ function ProgramFormDialog({ open, onClose, onSubmit, form, setForm, loading, ed
                 onChange={(event) => update("customDurationDays", event.target.value)}
                 fullWidth
                 required
+                error={customDurationHasError}
                 inputProps={{ min: 1, max: 3650, step: 1 }}
-                helperText="Required when Custom Price is set (1 to 3650 days)."
+                helperText={customDurationHelperText}
               />
             </Grid>
           ) : null}
@@ -235,6 +312,12 @@ function ProgramDetailsDialog({ open, onClose, program, onEdit, onToggleStatus, 
               </Typography>
               <Typography>{program.customDurationDays || "-"}</Typography>
             </Grid>
+            <Grid item xs={12} sm={6} md={4}>
+              <Typography variant="body2" color="text.secondary">
+                Admission Fee
+              </Typography>
+              <Typography>{formatCurrency(program.admissionFee || 0)}</Typography>
+            </Grid>
           </Grid>
         )}
       </DialogContent>
@@ -267,6 +350,7 @@ function ProgramsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [formData, setFormData] = useState(defaultProgramForm);
+  const [formErrors, setFormErrors] = useState({});
   const [editingId, setEditingId] = useState(null);
   const [selectedProgram, setSelectedProgram] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -302,7 +386,13 @@ function ProgramsPage() {
   const openCreate = () => {
     setEditingId(null);
     setFormData(defaultProgramForm);
+    setFormErrors({});
     setFormOpen(true);
+  };
+
+  const closeFormDialog = () => {
+    setFormOpen(false);
+    setFormErrors({});
   };
 
   const openEdit = (row) => {
@@ -315,9 +405,11 @@ function ProgramsPage() {
       quarterlyPrice: row.quarterlyPrice ?? "",
       annualPrice: row.annualPrice ?? "",
       customPrice: row.customPrice ?? "",
+      admissionFee: row.admissionFee ?? "",
       customDurationDays: row.customDurationDays ?? "",
       activeStatus: Boolean(row.activeStatus ?? true),
     });
+    setFormErrors({});
     setFormOpen(true);
   };
 
@@ -327,45 +419,65 @@ function ProgramsPage() {
   };
 
   const handleSubmit = async () => {
+    setPageError("");
+    setSuccessMessage("");
+    const validationErrors = {};
     if (!String(formData.name || "").trim()) {
-      setPageError("Program name is required.");
-      return;
+      validationErrors.name = "Program name is required.";
     }
 
     const parsedPrices = {};
     for (const field of PRICE_FIELDS) {
       const parsed = parseOptionalPositiveNumber(formData[field.key]);
       if (Number.isNaN(parsed)) {
-        setPageError(`${field.label} must be a positive number.`);
-        return;
+        validationErrors[field.key] = `${field.label} must be a positive number.`;
+        parsedPrices[field.key] = undefined;
+        continue;
       }
       parsedPrices[field.key] = parsed;
     }
 
     const configuredPriceCount = Object.values(parsedPrices).filter((value) => value !== undefined).length;
     if (configuredPriceCount === 0) {
-      setPageError("At least one duration price is required.");
-      return;
+      validationErrors.pricingGroup = "At least one duration price is required.";
     }
 
     if (parsedPrices.customPrice !== undefined) {
       const parsedCustomDurationDays = parseRequiredDurationDays(formData.customDurationDays);
       if (Number.isNaN(parsedCustomDurationDays)) {
-        setPageError("Custom duration days is required and must be between 1 and 3650.");
-        return;
+        validationErrors.customDurationDays =
+          "Custom duration days is required and must be between 1 and 3650.";
+      } else {
+        parsedPrices.customDurationDays = parsedCustomDurationDays;
       }
-      parsedPrices.customDurationDays = parsedCustomDurationDays;
     } else {
       parsedPrices.customDurationDays = undefined;
     }
 
+    const parsedAdmissionFee = parseOptionalNonNegativeNumber(formData.admissionFee);
+    if (Number.isNaN(parsedAdmissionFee)) {
+      validationErrors.admissionFee = "Admission Fee must be a non-negative number.";
+    }
+
+    setFormErrors(validationErrors);
+    if (Object.keys(validationErrors).length > 0) {
+      setPageError(
+        validationErrors.name ||
+          validationErrors.pricingGroup ||
+          validationErrors.admissionFee ||
+          validationErrors.customDurationDays ||
+          "Please correct the highlighted fields."
+      );
+      return;
+    }
+
     setSubmitting(true);
-    setPageError("");
     try {
       const payload = {
         name: String(formData.name || "").trim(),
         description: String(formData.description || "").trim() || undefined,
         activeStatus: Boolean(formData.activeStatus),
+        admissionFee: parsedAdmissionFee ?? 0,
         ...parsedPrices,
       };
       if (editingId) {
@@ -375,7 +487,7 @@ function ProgramsPage() {
         await createProgram(payload);
         setSuccessMessage("Program created.");
       }
-      setFormOpen(false);
+      closeFormDialog();
       reload();
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to save program"));
@@ -413,6 +525,7 @@ function ProgramsPage() {
     const configured = getPricingEntries(row)
       .filter((entry) => entry.value !== null)
       .map((entry) => `${entry.shortLabel}: ${formatCurrency(entry.value)}`);
+    configured.push(`ADMISSION: ${formatCurrency(row.admissionFee || 0)}`);
     return configured.length ? configured.join(" | ") : "-";
   };
 
@@ -553,6 +666,9 @@ function ProgramsPage() {
               <Typography variant="caption" color="text.secondary" noWrap>
                 {startingPrice === null ? "-" : `From ${formatCurrency(startingPrice)}`}
               </Typography>
+              <Typography variant="caption" color="text.secondary" noWrap>
+                {`Admission ${formatCurrency(row.admissionFee || 0)}`}
+              </Typography>
             </Stack>
           </Box>
           <Switch
@@ -585,16 +701,6 @@ function ProgramsPage() {
         }
       />
       <Stack spacing={2}>
-        {pageError ? (
-          <Alert severity="error" onClose={() => setPageError("")}>
-            {pageError}
-          </Alert>
-        ) : null}
-        {successMessage ? (
-          <Alert severity="success" onClose={() => setSuccessMessage("")}>
-            {successMessage}
-          </Alert>
-        ) : null}
         {error ? <Alert severity="error">{error}</Alert> : null}
         <Paper sx={{ p: 2 }}>
           <Grid container spacing={2}>
@@ -640,10 +746,12 @@ function ProgramsPage() {
       </Stack>
       <ProgramFormDialog
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={closeFormDialog}
         onSubmit={handleSubmit}
         form={formData}
         setForm={setFormData}
+        errors={formErrors}
+        setErrors={setFormErrors}
         loading={submitting}
         editing={Boolean(editingId)}
       />
@@ -658,6 +766,38 @@ function ProgramsPage() {
         onToggleStatus={handleToggleStatus}
         togglingStatus={togglingStatus}
       />
+      <Snackbar
+        open={Boolean(pageError)}
+        autoHideDuration={5000}
+        onClose={() => setPageError("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setPageError("")}
+          severity="error"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {pageError}
+        </Alert>
+      </Snackbar>
+      <Snackbar
+        open={Boolean(successMessage)}
+        autoHideDuration={3500}
+        onClose={() => setSuccessMessage("")}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (theme) => theme.zIndex.modal + 20, mt: 1 }}
+      >
+        <Alert
+          onClose={() => setSuccessMessage("")}
+          severity="success"
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {successMessage}
+        </Alert>
+      </Snackbar>
     </>
   );
 }
