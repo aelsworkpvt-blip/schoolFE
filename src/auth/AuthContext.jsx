@@ -25,7 +25,7 @@ export function AuthProvider({ children }) {
       setUser(nextUser);
       return { success: true };
     } catch (error) {
-      return { success: false, message: normalizeApiError(error, "Unable to login") };
+      return { success: false, message: normalizeApiError(error, "Unable to login")};
     } finally {
       setLoading(false);
     }
