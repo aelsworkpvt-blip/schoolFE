@@ -2,6 +2,8 @@ import axios from "axios";
 
 const TOKEN_KEY = "gym_admin_token";
 const USER_KEY = "gym_admin_user";
+const SUBSCRIPTION_KEY = "gym_admin_subscription";
+const ONBOARDING_KEY = "gym_admin_onboarding";
 
 const rawApiBaseUrl = String(import.meta.env.VITE_API_BASE_URL || "").trim();
 const normalizedApiBaseUrl = rawApiBaseUrl
@@ -19,6 +21,8 @@ if (!import.meta.env.DEV && !normalizedApiBaseUrl) {
 export const storageKeys = {
   token: TOKEN_KEY,
   user: USER_KEY,
+  subscription: SUBSCRIPTION_KEY,
+  onboarding: ONBOARDING_KEY,
 };
 
 export const apiClient = axios.create({
@@ -40,23 +44,37 @@ apiClient.interceptors.response.use(
     if (error?.response?.status === 401) {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
+      localStorage.removeItem(SUBSCRIPTION_KEY);
+      localStorage.removeItem(ONBOARDING_KEY);
     }
     return Promise.reject(error);
   }
 );
 
-export function setAuthSession(token, user = null) {
+export function setAuthSession(token, user = null, subscription = null, onboarding = null) {
   localStorage.setItem(TOKEN_KEY, token);
   if (user) {
     localStorage.setItem(USER_KEY, JSON.stringify(user));
   } else {
     localStorage.removeItem(USER_KEY);
   }
+  if (subscription) {
+    localStorage.setItem(SUBSCRIPTION_KEY, JSON.stringify(subscription));
+  } else {
+    localStorage.removeItem(SUBSCRIPTION_KEY);
+  }
+  if (onboarding) {
+    localStorage.setItem(ONBOARDING_KEY, JSON.stringify(onboarding));
+  } else {
+    localStorage.removeItem(ONBOARDING_KEY);
+  }
 }
 
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(SUBSCRIPTION_KEY);
+  localStorage.removeItem(ONBOARDING_KEY);
 }
 
 export function getStoredUser() {
@@ -73,4 +91,28 @@ export function getStoredUser() {
 
 export function getStoredToken() {
   return localStorage.getItem(TOKEN_KEY);
+}
+
+export function getStoredSubscription() {
+  const subscription = localStorage.getItem(SUBSCRIPTION_KEY);
+  if (!subscription) {
+    return null;
+  }
+  try {
+    return JSON.parse(subscription);
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredOnboarding() {
+  const onboarding = localStorage.getItem(ONBOARDING_KEY);
+  if (!onboarding) {
+    return null;
+  }
+  try {
+    return JSON.parse(onboarding);
+  } catch {
+    return null;
+  }
 }

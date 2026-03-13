@@ -24,6 +24,7 @@ import {
   useTheme,
 } from "@mui/material";
 import { Add, Edit, RemoveRedEye } from "@mui/icons-material";
+import { useAuth } from "../auth/AuthContext";
 import PageHeader from "../components/common/PageHeader";
 import ResponsiveDialog from "../components/common/ResponsiveDialog";
 import ServerTable from "../components/common/ServerTable";
@@ -346,6 +347,7 @@ function ProgramDetailsDialog({ open, onClose, program, onEdit, onToggleStatus, 
 function ProgramsPage() {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === "dark";
+  const { refreshSession } = useAuth();
   const [searchInput, setSearchInput] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -485,6 +487,7 @@ function ProgramsPage() {
         setSuccessMessage("Program updated.");
       } else {
         await createProgram(payload);
+        await refreshSession();
         setSuccessMessage("Program created.");
       }
       closeFormDialog();
@@ -504,6 +507,7 @@ function ProgramsPage() {
         ...row,
         activeStatus: !row.activeStatus,
       });
+      await refreshSession();
       setSuccessMessage("Program status updated.");
       setSelectedProgram((prev) =>
         prev?.id === row.id ? { ...prev, activeStatus: !prev.activeStatus } : prev

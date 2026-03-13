@@ -1,30 +1,138 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dayjs from "dayjs";
 import {
   Alert,
   Avatar,
   Box,
   Button,
+  ButtonBase,
   Chip,
+  Divider,
   FormControl,
   Grid,
+  IconButton,
+  InputAdornment,
   InputLabel,
   MenuItem,
   Paper,
+  Popover,
   Select,
   Snackbar,
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
-import { QrCodeScanner, Refresh } from "@mui/icons-material";
+import { alpha } from "@mui/material/styles";
+import {
+  CalendarMonth,
+  ChevronLeft,
+  ChevronRight,
+  QrCodeScanner,
+  Refresh,
+} from "@mui/icons-material";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import PageHeader from "../components/common/PageHeader";
 import ServerTable from "../components/common/ServerTable";
+import useServerTable from "../hooks/useServerTable";
 import { getAttendanceHistory, scanAttendance } from "../api/services/attendanceService";
 import { formatDate } from "../utils/format";
 import { normalizeApiError } from "../api/helpers";
+
+const DEFAULT_ATTENDANCE_HISTORY_DAYS = 35;
+const CALENDAR_WEEK_DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const CALENDAR_DAY_FORMAT = "YYYY-MM-DD";
 const FORM_GRID_SX = { width: "100%", m: 0 };
+
+const RANGE_PICKER_PRESETS = [
+  { key: "TODAY", label: "Today" },
+  { key: "YESTERDAY", label: "Yesterday" },
+  { key: "THIS_WEEK", label: "This Week" },
+  { key: "LAST_WEEK", label: "Last Week" },
+  { key: "THIS_MONTH", label: "This Month" },
+  { key: "LAST_35_DAYS", label: `Last ${DEFAULT_ATTENDANCE_HISTORY_DAYS} Days` },
+  { key: "CUSTOM", label: "Custom" },
+];
+
+function buildPresetRange(key, referenceDate = dayjs()) {
+  const today = referenceDate.startOf("day");
+
+  if (key === "TODAY") {
+    return { start: today, end: today };
+  }
+  if (key === "YESTERDAY") {
+    const yesterday = today.subtract(1, "day");
+    return { start: yesterday, end: yesterday };
+  }
+  if (key === "THIS_WEEK") {
+    return { start: today.startOf("week"), end: today };
+  }
+  if (key === "LAST_WEEK") {
+    const lastWeekStart = today.startOf("week").subtract(1, "week");
+    return { start: lastWeekStart, end: lastWeekStart.endOf("week").startOf("day") };
+  }
+  if (key === "THIS_MONTH") {
+    return { start: today.startOf("month"), end: today };
+  }
+  if (key === "LAST_35_DAYS") {
+    return { start: today.subtract(DEFAULT_ATTENDANCE_HISTORY_DAYS - 1, "day"), end: today };
+  }
+  return null;
+}
+
+function normalizeRange(startDay, endDay) {
+  if (!startDay || !endDay) {
+    return { start: startDay || endDay || null, end: endDay || startDay || null };
+  }
+  if (startDay.isAfter(endDay, "day")) {
+    return { start: endDay.startOf("day"), end: startDay.startOf("day") };
+  }
+  return { start: startDay.startOf("day"), end: endDay.startOf("day") };
+}
+
+function getMatchingPresetKey(dateFrom, dateTo) {
+  if (!dateFrom || !dateTo) {
+    return "CUSTOM";
+  }
+
+  const from = dayjs(dateFrom);
+  const to = dayjs(dateTo);
+  const matchedPreset = RANGE_PICKER_PRESETS.find((preset) => {
+    if (preset.key === "CUSTOM") {
+      return false;
+    }
+    const range = buildPresetRange(preset.key);
+    return (
+      range &&
+      from.isSame(range.start, "day") &&
+      to.isSame(range.end, "day")
+    );
+  });
+
+  return matchedPreset?.key || "CUSTOM";
+}
+
+function formatDateRangeLabel(dateFrom, dateTo) {
+  if (!dateFrom || !dateTo) {
+    return "";
+  }
+  const from = dayjs(dateFrom);
+  const to = dayjs(dateTo);
+  if (!from.isValid() || !to.isValid()) {
+    return "";
+  }
+  if (from.isSame(to, "day")) {
+    return from.format("MMM D, YYYY");
+  }
+  return `${from.format("MMM D, YYYY")} - ${to.format("MMM D, YYYY")}`;
+}
+
+function getVisibleCalendarDays(month) {
+  const monthStart = month.startOf("month");
+  const gridStart = monthStart.startOf("week");
+  return Array.from({ length: 42 }, (_, index) => gridStart.add(index, "day"));
+}
 
 function getAttendanceBlockReason(error) {
   return (
@@ -34,75 +142,85 @@ function getAttendanceBlockReason(error) {
   );
 }
 
+function getAttendanceSessionState(record = {}) {
+  const normalized = String(record.status || record.state || "")
+    .trim()
+    .toUpperCase();
+  if (normalized === "OPEN" || normalized === "CLOSED") {
+    return normalized;
+  }
+  return "";
+}
+
 function AttendancePage() {
+  const theme = useTheme();
+  const isCalendarCompact = useMediaQuery(theme.breakpoints.down("md"));
   const defaultDateTo = dayjs().format("YYYY-MM-DD");
-  const defaultDateFrom = dayjs().format("YYYY-MM-DD");
+  const defaultDateFrom = dayjs()
+    .subtract(DEFAULT_ATTENDANCE_HISTORY_DAYS - 1, "day")
+    .format("YYYY-MM-DD");
   const videoRef = useRef(null);
   const scannerRef = useRef(null);
   const scannedRef = useRef(false);
   const [manualCode, setManualCode] = useState("");
   const [searchInput, setSearchInput] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
   const [dateFrom, setDateFrom] = useState(defaultDateFrom);
   const [dateTo, setDateTo] = useState(defaultDateTo);
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [sortBy, setSortBy] = useState("checkInTime");
-  const [sortOrder, setSortOrder] = useState("desc");
   const [isScanning, setIsScanning] = useState(false);
-  const [rows, setRows] = useState([]);
-  const [loadingList, setLoadingList] = useState(true);
   const [loadingSubmit, setLoadingSubmit] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
-
-  const loadAttendanceHistory = async (range = {}) => {
-    const nextDateFrom = range.dateFrom ?? dateFrom;
-    const nextDateTo = range.dateTo ?? dateTo;
-    if (nextDateFrom && nextDateTo && dayjs(nextDateFrom).isAfter(dayjs(nextDateTo), "day")) {
-      setError("From date cannot be after to date.");
-      return;
-    }
-    setLoadingList(true);
-    setError("");
-    try {
-      const result = await getAttendanceHistory({
-        page: 0,
-        limit: 1000,
-        sortBy: "checkInTime",
-        sortOrder: "desc",
-        filters: {
-          dateFrom: nextDateFrom || "",
-          dateTo: nextDateTo || "",
-        },
-      });
-      setRows(result?.rows || []);
-      setPage(0);
-    } catch (err) {
-      setError(normalizeApiError(err, "Unable to load attendance history"));
-    } finally {
-      setLoadingList(false);
-    }
-  };
-
-  const handleApplyDateRange = () => {
-    loadAttendanceHistory({ dateFrom, dateTo });
-  };
-
-  const handleResetDateRange = () => {
-    setDateFrom(defaultDateFrom);
-    setDateTo(defaultDateTo);
-    loadAttendanceHistory({ dateFrom: defaultDateFrom, dateTo: defaultDateTo });
-  };
+  const [rangePickerAnchorEl, setRangePickerAnchorEl] = useState(null);
+  const [draftDateFrom, setDraftDateFrom] = useState(defaultDateFrom);
+  const [draftDateTo, setDraftDateTo] = useState(defaultDateTo);
+  const [draftPreset, setDraftPreset] = useState("LAST_35_DAYS");
+  const [visibleMonth, setVisibleMonth] = useState(dayjs(defaultDateFrom).startOf("month"));
+  const [pendingRangeStart, setPendingRangeStart] = useState(null);
+  const {
+    query,
+    rows,
+    total,
+    loading,
+    error: listError,
+    setSearch,
+    setPage,
+    setLimit,
+    setFilter,
+    toggleSort,
+    reload,
+    setQuery,
+  } = useServerTable(getAttendanceHistory, {
+    initialQuery: {
+      sortBy: "checkInAt",
+      sortOrder: "desc",
+      filters: {
+        status: "",
+        dateFrom: defaultDateFrom,
+        dateTo: defaultDateTo,
+      },
+    },
+  });
 
   useEffect(() => {
-    loadAttendanceHistory({ dateFrom: defaultDateFrom, dateTo: defaultDateTo });
     return () => {
       if (scannerRef.current) {
         scannerRef.current.reset();
       }
     };
   }, []);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setSearch(searchInput), 400);
+    return () => clearTimeout(timeout);
+  }, [searchInput, setSearch]);
+
+  const refreshAttendanceList = () => {
+    if (query.page !== 0) {
+      setPage(0);
+      return;
+    }
+    reload();
+  };
 
   const submitMemberCode = async (memberCode) => {
     if (!memberCode) {
@@ -118,7 +236,7 @@ function AttendancePage() {
       const name = result?.clientName || result?.fullName || "";
       setSuccessMessage(`${action}${name ? ` for ${name}` : ""}`);
       setManualCode("");
-      await loadAttendanceHistory();
+      refreshAttendanceList();
     } catch (err) {
       const reason = getAttendanceBlockReason(err);
       const baseMessage = normalizeApiError(err, "Unable to process attendance scan");
@@ -162,59 +280,171 @@ function AttendancePage() {
     }
   };
 
-  const getComputedStatus = (record) => (
-    record.checkOutTime || record.checkOut ? "COMPLETED" : "CHECKED_IN"
-  );
-
-  const filteredRows = useMemo(() => {
-    const search = searchInput.trim().toLowerCase();
-    const result = rows.filter((record) => {
-      const computedStatus = getComputedStatus(record);
-      if (statusFilter && statusFilter !== computedStatus) {
-        return false;
-      }
-      if (!search) {
-        return true;
-      }
-      const name = (record.clientName || record.fullName || "").toLowerCase();
-      const memberCode = (record.memberCode || "").toLowerCase();
-      return name.includes(search) || memberCode.includes(search);
-    });
-
-    const sorted = [...result].sort((a, b) => {
-      const valueA = a[sortBy];
-      const valueB = b[sortBy];
-      const normalizedA = valueA ? String(valueA).toLowerCase() : "";
-      const normalizedB = valueB ? String(valueB).toLowerCase() : "";
-      const order = normalizedA.localeCompare(normalizedB);
-      return sortOrder === "asc" ? order : -order;
-    });
-
-    return sorted;
-  }, [rows, searchInput, statusFilter, sortBy, sortOrder]);
-
-  useEffect(() => {
-    const maxPage = Math.max(0, Math.ceil(filteredRows.length / rowsPerPage) - 1);
-    if (page > maxPage) {
-      setPage(maxPage);
+  const getComputedStatus = (record) => {
+    const sessionState = getAttendanceSessionState(record);
+    if (sessionState === "CLOSED") {
+      return "COMPLETED";
     }
-  }, [filteredRows.length, rowsPerPage, page]);
-
-  const pagedRows = useMemo(() => {
-    const start = page * rowsPerPage;
-    return filteredRows.slice(start, start + rowsPerPage);
-  }, [filteredRows, page, rowsPerPage]);
-
-  const handleRowsPerPageChange = (event) => {
-    setRowsPerPage(Number(event.target.value));
-    setPage(0);
+    if (sessionState === "OPEN") {
+      return "CHECKED_IN";
+    }
+    return record.checkOutTime || record.checkOut ? "COMPLETED" : "CHECKED_IN";
   };
 
-  const handleSortChange = (field) => {
-    const nextOrder = sortBy !== field ? "asc" : sortOrder === "asc" ? "desc" : "asc";
-    setSortBy(field);
-    setSortOrder(nextOrder);
-    setPage(0);
+  const rangePickerOpen = Boolean(rangePickerAnchorEl);
+  const appliedRangeLabel = formatDateRangeLabel(dateFrom, dateTo);
+  const draftRangeLabel = formatDateRangeLabel(draftDateFrom, draftDateTo);
+
+  const openRangePicker = (event) => {
+    setRangePickerAnchorEl(event.currentTarget);
+    setDraftDateFrom(dateFrom);
+    setDraftDateTo(dateTo);
+    setDraftPreset(getMatchingPresetKey(dateFrom, dateTo));
+    setVisibleMonth(dayjs(dateFrom || defaultDateFrom).startOf("month"));
+    setPendingRangeStart(null);
+  };
+
+  const closeRangePicker = () => {
+    setRangePickerAnchorEl(null);
+    setPendingRangeStart(null);
+  };
+
+  const handlePresetRangeSelect = (presetKey) => {
+    setDraftPreset(presetKey);
+    setPendingRangeStart(null);
+    if (presetKey === "CUSTOM") {
+      return;
+    }
+    const range = buildPresetRange(presetKey);
+    if (!range) {
+      return;
+    }
+    setDraftDateFrom(range.start.format(CALENDAR_DAY_FORMAT));
+    setDraftDateTo(range.end.format(CALENDAR_DAY_FORMAT));
+    setVisibleMonth(range.start.startOf("month"));
+  };
+
+  const handleCalendarDaySelect = (day) => {
+    const normalizedDay = day.startOf("day");
+    setDraftPreset("CUSTOM");
+    if (!pendingRangeStart) {
+      setPendingRangeStart(normalizedDay);
+      setDraftDateFrom(normalizedDay.format(CALENDAR_DAY_FORMAT));
+      setDraftDateTo(normalizedDay.format(CALENDAR_DAY_FORMAT));
+      return;
+    }
+    const { start, end } = normalizeRange(pendingRangeStart, normalizedDay);
+    setDraftDateFrom(start.format(CALENDAR_DAY_FORMAT));
+    setDraftDateTo(end.format(CALENDAR_DAY_FORMAT));
+    setPendingRangeStart(null);
+  };
+
+  const applyDraftRange = () => {
+    if (draftDateFrom && draftDateTo && dayjs(draftDateFrom).isAfter(dayjs(draftDateTo), "day")) {
+      setError("From date cannot be after to date.");
+      return;
+    }
+    setDateFrom(draftDateFrom);
+    setDateTo(draftDateTo);
+    closeRangePicker();
+    setQuery((prev) => ({
+      ...prev,
+      page: 0,
+      filters: {
+        ...prev.filters,
+        dateFrom: draftDateFrom || "",
+        dateTo: draftDateTo || "",
+      },
+    }));
+  };
+
+  const renderCalendar = (month, navigationMode) => {
+    const draftStart = draftDateFrom ? dayjs(draftDateFrom) : null;
+    const draftEnd = draftDateTo ? dayjs(draftDateTo) : null;
+    const days = getVisibleCalendarDays(month);
+
+    return (
+      <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 3, flex: 1, minWidth: 0 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5 }}>
+          {navigationMode === "both" || navigationMode === "left" ? (
+            <IconButton size="small" onClick={() => setVisibleMonth((prev) => prev.subtract(1, "month"))}>
+              <ChevronLeft fontSize="small" />
+            </IconButton>
+          ) : (
+            <Box sx={{ width: 32 }} />
+          )}
+          <Typography variant="subtitle2" fontWeight={700}>
+            {month.format("MMMM YYYY")}
+          </Typography>
+          {navigationMode === "both" || navigationMode === "right" ? (
+            <IconButton size="small" onClick={() => setVisibleMonth((prev) => prev.add(1, "month"))}>
+              <ChevronRight fontSize="small" />
+            </IconButton>
+          ) : (
+            <Box sx={{ width: 32 }} />
+          )}
+        </Stack>
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 0.75 }}>
+          {CALENDAR_WEEK_DAYS.map((label) => (
+            <Typography
+              key={`${month.format("YYYY-MM")}-${label}`}
+              variant="caption"
+              color="text.secondary"
+              textAlign="center"
+              sx={{ fontWeight: 700 }}
+            >
+              {label}
+            </Typography>
+          ))}
+          {days.map((day) => {
+            const isOutsideMonth = !day.isSame(month, "month");
+            const isSelectedStart = Boolean(draftStart?.isSame(day, "day"));
+            const isSelectedEnd = Boolean(draftEnd?.isSame(day, "day"));
+            const isSelected = isSelectedStart || isSelectedEnd;
+            const isInRange =
+              Boolean(draftStart && draftEnd) &&
+              day.isAfter(draftStart, "day") &&
+              day.isBefore(draftEnd, "day");
+            const isToday = day.isSame(dayjs(), "day");
+
+            return (
+              <ButtonBase
+                key={day.format("YYYY-MM-DD")}
+                onClick={() => handleCalendarDaySelect(day)}
+                sx={{
+                  width: "100%",
+                  height: 38,
+                  borderRadius: isSelected ? "999px" : 2,
+                  border: isToday && !isSelected ? "1px solid" : "1px solid transparent",
+                  borderColor: isToday && !isSelected ? theme.palette.primary.light : "transparent",
+                  backgroundColor: isSelected
+                    ? theme.palette.primary.main
+                    : isInRange
+                      ? alpha(theme.palette.primary.main, 0.16)
+                      : "transparent",
+                  color: isSelected
+                    ? "#fff"
+                    : isOutsideMonth
+                      ? "text.disabled"
+                      : "text.primary",
+                  fontSize: "0.9rem",
+                  fontWeight: isSelected || isToday ? 700 : 500,
+                  "&:hover": {
+                    backgroundColor: isSelected
+                      ? theme.palette.primary.dark
+                      : isInRange
+                        ? alpha(theme.palette.primary.main, 0.22)
+                        : "action.hover",
+                  },
+                }}
+              >
+                {day.date()}
+              </ButtonBase>
+            );
+          })}
+        </Box>
+      </Paper>
+    );
   };
 
   const attendanceColumns = [
@@ -222,28 +452,25 @@ function AttendancePage() {
       id: "memberCode",
       label: "Member",
       minWidth: 140,
-      sortable: true,
       render: (value) => value || "-",
     },
     {
       id: "clientName",
       label: "Name",
       minWidth: 180,
-      sortable: true,
       render: (_, row) => row.clientName || row.fullName || "-",
     },
     {
-      id: "checkInTime",
+      id: "checkInAt",
       label: "Check In",
       minWidth: 130,
       sortable: true,
-      render: (value, row) => formatDate(value || row.checkIn, "hh:mm A"),
+      render: (_, row) => formatDate(row.checkInTime || row.checkIn, "hh:mm A"),
     },
     {
       id: "checkOutTime",
       label: "Check Out",
       minWidth: 130,
-      sortable: true,
       render: (value, row) => formatDate(value || row.checkOut, "hh:mm A"),
     },
     {
@@ -347,7 +574,7 @@ function AttendancePage() {
         title="Attendance"
         subtitle="Process check-ins/check-outs and keep attendance history for follow-up and reports."
         actions={
-          <Button variant="outlined" startIcon={<Refresh />} onClick={() => loadAttendanceHistory()}>
+          <Button variant="outlined" startIcon={<Refresh />} onClick={refreshAttendanceList}>
             Refresh List
           </Button>
         }
@@ -432,72 +659,132 @@ function AttendancePage() {
                   fullWidth
                   label="Search by member code or name"
                   value={searchInput}
-                  onChange={(event) => {
-                    setSearchInput(event.target.value);
-                    setPage(0);
-                  }}
+                  onChange={(event) => setSearchInput(event.target.value)}
                 />
               </Grid>
               <Grid item xs={12} md={2}>
                 <FormControl fullWidth>
                   <InputLabel>Status</InputLabel>
                   <Select
-                    value={statusFilter}
+                    value={query.filters.status || ""}
                     label="Status"
-                    onChange={(event) => {
-                      setStatusFilter(event.target.value);
-                      setPage(0);
-                    }}
+                    onChange={(event) => setFilter("status", event.target.value)}
                   >
                     <MenuItem value="">All</MenuItem>
-                    <MenuItem value="CHECKED_IN">CHECKED IN</MenuItem>
-                    <MenuItem value="COMPLETED">COMPLETED</MenuItem>
+                    <MenuItem value="OPEN">CHECKED IN</MenuItem>
+                    <MenuItem value="CLOSED">COMPLETED</MenuItem>
                   </Select>
                 </FormControl>
               </Grid>
-              <Grid item xs={12} sm={6} md={2}>
-                <TextField
-                  fullWidth
-                  type="date"
-                  label="From"
-                  value={dateFrom}
-                  onChange={(event) => setDateFrom(event.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6} md={2}>
-                <TextField
-                  fullWidth
-                  type="date"
-                  label="To"
-                  value={dateTo}
-                  onChange={(event) => setDateTo(event.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12} md={2}>
-                <Stack direction="row" spacing={1}>
-                  <Button variant="outlined" onClick={handleApplyDateRange} fullWidth>
-                    Apply
-                  </Button>
-                  <Button variant="text" onClick={handleResetDateRange} fullWidth>
-                    Reset
-                  </Button>
+              <Grid item xs={12} md={6}>
+                <Stack spacing={0.75}>
+                  <TextField
+                    fullWidth
+                    label="Date Range"
+                    value={appliedRangeLabel}
+                    onClick={openRangePicker}
+                    inputProps={{ readOnly: true }}
+                    InputProps={{
+                      readOnly: true,
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <CalendarMonth color="action" fontSize="small" />
+                        </InputAdornment>
+                      ),
+                      sx: { cursor: "pointer" },
+                    }}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    Defaulting to the last {DEFAULT_ATTENDANCE_HISTORY_DAYS} days. Older custom
+                    ranges are still available.
+                  </Typography>
                 </Stack>
               </Grid>
             </Grid>
+            {listError ? <Alert severity="error">{listError}</Alert> : null}
+            <Popover
+              open={rangePickerOpen}
+              anchorEl={rangePickerAnchorEl}
+              onClose={closeRangePicker}
+              anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+              transformOrigin={{ vertical: "top", horizontal: "left" }}
+              PaperProps={{
+                sx: {
+                  mt: 1,
+                  borderRadius: 3,
+                  overflow: "hidden",
+                  width: { xs: "calc(100vw - 32px)", md: 860 },
+                  maxWidth: "calc(100vw - 32px)",
+                },
+              }}
+            >
+              <Stack
+                direction={{ xs: "column", md: "row" }}
+                divider={<Divider orientation={isCalendarCompact ? "horizontal" : "vertical"} flexItem />}
+              >
+                <Box sx={{ width: { xs: "100%", md: 190 }, p: 1.5 }}>
+                  <Stack spacing={0.5}>
+                    {RANGE_PICKER_PRESETS.map((preset) => (
+                      <Button
+                        key={preset.key}
+                        variant={draftPreset === preset.key ? "contained" : "text"}
+                        color={draftPreset === preset.key ? "primary" : "inherit"}
+                        onClick={() => handlePresetRangeSelect(preset.key)}
+                        sx={{
+                          justifyContent: "flex-start",
+                          px: 1.25,
+                          py: 0.9,
+                          textTransform: "none",
+                          fontWeight: draftPreset === preset.key ? 700 : 500,
+                        }}
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                  </Stack>
+                </Box>
+                <Box sx={{ flex: 1, p: 1.5 }}>
+                  <Stack spacing={1.5}>
+                    <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+                      {renderCalendar(visibleMonth, isCalendarCompact ? "both" : "left")}
+                      {!isCalendarCompact
+                        ? renderCalendar(visibleMonth.add(1, "month"), "right")
+                        : null}
+                    </Stack>
+                    <Stack
+                      direction={{ xs: "column", sm: "row" }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: "flex-start", sm: "center" }}
+                      spacing={1}
+                    >
+                      <Typography variant="body2" color="text.secondary">
+                        {draftRangeLabel || "Select a start and end date"}
+                      </Typography>
+                      <Stack direction="row" spacing={1}>
+                        <Button variant="text" onClick={closeRangePicker}>
+                          Cancel
+                        </Button>
+                        <Button variant="contained" color="primary" onClick={applyDraftRange}>
+                          Apply
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  </Stack>
+                </Box>
+              </Stack>
+            </Popover>
             <ServerTable
               columns={attendanceColumns}
-              rows={pagedRows}
-              loading={loadingList}
-              page={page}
-              rowsPerPage={rowsPerPage}
-              total={filteredRows.length}
-              sortBy={sortBy}
-              sortOrder={sortOrder}
+              rows={rows}
+              loading={loading}
+              page={query.page}
+              rowsPerPage={query.limit}
+              total={total}
+              sortBy={query.sortBy}
+              sortOrder={query.sortOrder}
               onPageChange={setPage}
-              onRowsPerPageChange={handleRowsPerPageChange}
-              onSortChange={handleSortChange}
+              onRowsPerPageChange={setLimit}
+              onSortChange={toggleSort}
               emptyMessage="No attendance records found for the selected range."
               mobileCardRenderer={renderMobileAttendanceCard}
             />

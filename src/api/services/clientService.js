@@ -2,7 +2,7 @@ import { apiClient } from "../client";
 import { API_ENDPOINTS } from "../endpoints";
 import { extractList, extractPayload, extractTotal } from "../helpers";
 import { buildListParams } from "../query";
-import { buildClientPayload, normalizeClient } from "../adapters";
+import { buildClientPayload, normalizeClient, normalizePayment } from "../adapters";
 import { isRetryableValidationError } from "../retry";
 
 export async function getClients(query) {
@@ -22,6 +22,15 @@ export async function getClientById(clientId) {
   return normalizeClient(extractPayload(response) || {});
 }
 
+export async function getClientOverview(clientId) {
+  const response = await apiClient.get(API_ENDPOINTS.clients.overview(clientId));
+  const payload = extractPayload(response) || {};
+  return {
+    ...normalizeClient(payload),
+    latestPaidPayment: payload.latestPaidPayment ? normalizePayment(payload.latestPaidPayment) : null,
+  };
+}
+
 export async function createClient(payload) {
   try {
     const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "modern"));
@@ -33,6 +42,11 @@ export async function createClient(payload) {
     const response = await apiClient.post(API_ENDPOINTS.clients.create, buildClientPayload(payload, "legacy"));
     return normalizeClient(extractPayload(response) || {});
   }
+}
+
+export async function importClients(payload) {
+  const response = await apiClient.post(API_ENDPOINTS.clients.import, payload);
+  return extractPayload(response) || {};
 }
 
 export async function updateClient(clientId, payload) {

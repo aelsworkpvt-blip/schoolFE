@@ -3,7 +3,9 @@ import {
   AppBar,
   Avatar,
   Box,
+  Button,
   ButtonBase,
+  Chip,
   CssBaseline,
   Drawer,
   IconButton,
@@ -13,6 +15,8 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  Paper,
+  Stack,
   Toolbar,
   Typography,
   useTheme,
@@ -27,14 +31,17 @@ import {
   QrCodeScanner,
   Assessment,
   NotificationsActive,
+  Business,
   Settings,
   Logout as LogoutIcon,
   Menu as MenuIcon,
   KeyboardArrowDown,
+  Close,
 } from "@mui/icons-material";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { useColorMode } from "../../theme/ColorModeContext";
+import { formatDate } from "../../utils/format";
 
 const drawerWidth = 248;
 const shellGutterX = { xs: 1.5, sm: 3 };
@@ -43,9 +50,11 @@ const shellGutterY = { xs: 1, sm: 1.5 };
 function AdminLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileAnchorEl, setProfileAnchorEl] = useState(null);
-  const { user, logout } = useAuth();
+  const [dismissedBannerKey, setDismissedBannerKey] = useState("");
+  const { user, subscription, onboarding, logout } = useAuth();
   const { mode, toggleColorMode } = useColorMode();
   const location = useLocation();
+  const navigate = useNavigate();
   const theme = useTheme();
   const isDark = mode === "dark";
   const isProfileMenuOpen = Boolean(profileAnchorEl);
@@ -64,17 +73,48 @@ function AdminLayout() {
 
   const avatarSrc = user?.avatarUrl || user?.avatar || user?.profileImage || user?.photo || user?.image;
   const avatarInitial = displayName.charAt(0).toUpperCase();
+  const showCreateProgramPrompt =
+    onboarding?.completed === false &&
+    String(onboarding?.nextStep || "").trim().toUpperCase() === "CREATE_FIRST_PROGRAM";
+  const subscriptionBanner = useMemo(() => {
+    const status = String(subscription?.status || "").trim().toUpperCase();
+    if (status !== "TRIAL") {
+      return null;
+    }
+
+    const daysRemaining = Number(subscription?.trialDaysRemaining);
+    const remainingLabel = Number.isFinite(daysRemaining)
+      ? `${daysRemaining} day${daysRemaining === 1 ? "" : "s"} remaining`
+      : "Trial active";
+    const endsAt = subscription?.trialEndsAt ? formatDate(subscription.trialEndsAt, "DD MMM YYYY") : "";
+    return {
+      chipLabel: "TRIAL",
+      chipColor: "primary",
+      title: remainingLabel,
+      detail: endsAt ? `Ends ${endsAt}` : "",
+    };
+  }, [subscription]);
+  const bannerKey = [
+    showCreateProgramPrompt ? "create-program" : "",
+    subscriptionBanner?.chipLabel || "",
+    subscriptionBanner?.title || "",
+    subscriptionBanner?.detail || "",
+  ]
+    .filter(Boolean)
+    .join("|");
+  const showShellBanner = Boolean(bannerKey) && dismissedBannerKey !== bannerKey;
 
   const navItems = useMemo(
     () => [
       { label: "Dashboard", to: "/dashboard", icon: <Dashboard /> },
+      { label: "Gym Profile", to: "/gym-profile", icon: <Business /> },
       { label: "Clients", to: "/clients", icon: <Group /> },
       { label: "Programs", to: "/programs", icon: <FitnessCenter /> },
       { label: "Payments", to: "/payments", icon: <Payments /> },
       { label: "Attendance", to: "/attendance", icon: <QrCodeScanner /> },
       { label: "Reports", to: "/reports", icon: <Assessment /> },
-      // { label: "Reminders", to: "/reminders", icon: <NotificationsActive /> },
-     { label: "Billing Policy", to: "/billing-policy", icon: <Settings /> },
+      { label: "Reminders", to: "/reminders", icon: <NotificationsActive /> },
+      { label: "Billing Policy", to: "/billing-policy", icon: <Settings /> },
     ],
     []
   );
@@ -258,6 +298,17 @@ function AdminLayout() {
             <MenuItem
               onClick={() => {
                 setProfileAnchorEl(null);
+                navigate("/gym-profile");
+              }}
+            >
+              <ListItemIcon>
+                <Business fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>Gym Profile</ListItemText>
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                setProfileAnchorEl(null);
                 logout();
               }}
             >
@@ -323,6 +374,71 @@ function AdminLayout() {
             overflowX: "hidden",
           }}
         >
+          {showShellBanner ? (
+            <Paper
+              variant="outlined"
+              sx={{
+                mb: 2,
+                p: 1.75,
+                background: isDark
+                  ? "linear-gradient(135deg, rgba(96,82,188,0.18), rgba(34,51,79,0.9) 55%, rgba(24,31,44,0.96))"
+                  : "linear-gradient(135deg, rgba(122,102,255,0.08), rgba(82,199,255,0.08) 52%, rgba(255,255,255,0.94))",
+              }}
+            >
+              <Stack
+                direction={{ xs: "column", md: "row" }}
+                spacing={1.5}
+                justifyContent="space-between"
+                alignItems={{ xs: "flex-start", md: "center" }}
+              >
+                <Stack spacing={0.8}>
+                  {subscriptionBanner ? (
+                    <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+                      <Chip
+                        size="small"
+                        label={subscriptionBanner.chipLabel}
+                        color={subscriptionBanner.chipColor}
+                      />
+                      <Typography variant="subtitle2" fontWeight={700}>
+                        {subscriptionBanner.title}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {subscriptionBanner.detail}
+                      </Typography>
+                    </Stack>
+                  ) : null}
+                  {showCreateProgramPrompt ? (
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={700}>
+                        Next step: Create First Program
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        Set up your first program to start assigning memberships.
+                      </Typography>
+                    </Box>
+                  ) : null}
+                </Stack>
+                <Stack direction="row" spacing={0.75} alignItems="center">
+                  {showCreateProgramPrompt ? (
+                    <Button component={NavLink} to="/programs" variant="contained">
+                      Create First Program
+                    </Button>
+                  ) : null}
+                  <IconButton
+                    size="small"
+                    onClick={() => setDismissedBannerKey(bannerKey)}
+                    aria-label="Close banner"
+                    sx={{
+                      color: "text.secondary",
+                      borderRadius: 2,
+                    }}
+                  >
+                    <Close fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </Stack>
+            </Paper>
+          ) : null}
           <Outlet />
         </Box>
       </Box>

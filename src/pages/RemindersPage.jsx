@@ -24,11 +24,18 @@ import { formatDate, toWhatsAppLink } from "../utils/format";
 const REMINDER_TYPES = [
   "PENDING_PAYMENT",
   "OVERDUE_PAYMENT",
-  "GRACE_MEMBERSHIP",
-  "EXPIRED_MEMBERSHIP",
-  "INACTIVE_ATTENDANCE",
-  "DORMANT_ATTENDANCE",
+  "INACTIVE_MEMBER",
 ];
+
+const REMINDER_TYPE_LABELS = {
+  PENDING_PAYMENT: "Pending Payment",
+  OVERDUE_PAYMENT: "Overdue Payment",
+  INACTIVE_MEMBER: "Inactive Member",
+};
+
+function getReminderTypeLabel(value) {
+  return REMINDER_TYPE_LABELS[value] || value || "-";
+}
 
 function RemindersPage() {
   const [searchInput, setSearchInput] = useState("");
@@ -126,7 +133,7 @@ function RemindersPage() {
                 : value === "EXPIRED_MEMBERSHIP" || value === "DORMANT_ATTENDANCE"
                   ? "error"
                 : "default";
-          return <Chip size="small" label={value || "-"} color={color} />;
+          return <Chip size="small" label={getReminderTypeLabel(value)} color={color} />;
         },
       },
       {
@@ -193,7 +200,7 @@ function RemindersPage() {
                   <MenuItem value="">All</MenuItem>
                   {REMINDER_TYPES.map((type) => (
                     <MenuItem key={type} value={type}>
-                      {type}
+                      {getReminderTypeLabel(type)}
                     </MenuItem>
                   ))}
                 </Select>

@@ -1,6 +1,10 @@
 export const API_ENDPOINTS = {
   auth: {
+    register: "/auth/register",
     login: "/auth/login",
+    me: "/auth/me",
+    forgotPassword: "/auth/forgot-password",
+    resetPassword: "/auth/reset-password",
   },
   dashboard: {
     summary: "/reports/summary",
@@ -8,7 +12,9 @@ export const API_ENDPOINTS = {
   clients: {
     list: "/clients",
     create: "/clients",
+    import: "/clients/import",
     byId: (id) => `/clients/${id}`,
+    overview: (id) => `/clients/${id}/overview`,
     status: (id) => `/clients/${id}/status`,
     membershipStatus: (id) => `/clients/${id}/status`,
     payments: (id) => `/clients/${id}/payments`,

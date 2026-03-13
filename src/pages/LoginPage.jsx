@@ -1,19 +1,22 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link as RouterLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Container,
+  Link,
   Paper,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
 import { useAuth } from "../auth/AuthContext";
+import { resolveOnboardingPath } from "../auth/onboarding";
 
 function LoginPage() {
-  const { login, loading } = useAuth();
+  const { isAuthenticated, onboarding, login, loading, bootstrapping } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState("");
@@ -23,13 +26,26 @@ function LoginPage() {
   });
 
   const from = location.state?.from?.pathname || "/dashboard";
+  const authenticatedRedirect = resolveOnboardingPath(onboarding, from);
+
+  if (bootstrapping) {
+    return (
+      <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        <CircularProgress size={28} />
+      </Box>
+    );
+  }
+
+  if (isAuthenticated) {
+    return <Navigate to={authenticatedRedirect} replace />;
+  }
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
     const result = await login(credentials);
     if (result.success) {
-      navigate(from, { replace: true });
+      navigate(resolveOnboardingPath(result.onboarding, from), { replace: true });
       return;
     }
     setError(result.message);
@@ -72,6 +88,7 @@ function LoginPage() {
                     setCredentials((prev) => ({ ...prev, email: event.target.value }))
                   }
                   required
+                  disabled={loading}
                 />
                 <TextField
                   label="Password"
@@ -82,10 +99,22 @@ function LoginPage() {
                     setCredentials((prev) => ({ ...prev, password: event.target.value }))
                   }
                   required
+                  disabled={loading}
                 />
                 <Button type="submit" variant="contained" disabled={loading}>
                   {loading ? "Signing in..." : "Sign In"}
                 </Button>
+                <Typography variant="body2" color="text.secondary" textAlign="center">
+                  <Link component={RouterLink} to="/forgot-password" underline="hover">
+                    Forgot password?
+                  </Link>
+                </Typography>
+                <Typography variant="body2" color="text.secondary" textAlign="center">
+                  New gym?{" "}
+                  <Link component={RouterLink} to="/signup" underline="hover">
+                    Create your admin account
+                  </Link>
+                </Typography>
               </Stack>
             </Box>
           </Stack>

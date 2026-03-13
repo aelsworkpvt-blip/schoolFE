@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Avatar,
@@ -27,14 +27,17 @@ import {
   Add,
   Edit,
   RemoveRedEye,
+  UploadFile,
 } from "@mui/icons-material";
 import PageHeader from "../components/common/PageHeader";
 import ResponsiveDialog from "../components/common/ResponsiveDialog";
 import ServerTable from "../components/common/ServerTable";
+import ClientImportDialog from "../components/clients/ClientImportDialog";
 import useServerTable from "../hooks/useServerTable";
 import {
   createClient,
   getClientById,
+  getClientOverview,
   getClients,
   updateClient,
   updateClientStatus,
@@ -58,6 +61,8 @@ const GENDER_OPTIONS = ["MALE", "FEMALE", "OTHER"];
 const DEFAULT_STATUS_POLICY = {
   allowBlockedStatus: true,
 };
+const CLIENT_LIFECYCLE_STATUSES = ["ACTIVE", "INACTIVE"];
+const PAYMENT_SIGNAL_STATUSES = ["PAID", "PENDING", "OVERDUE"];
 
 const defaultClientForm = {
   fullName: "",
@@ -109,6 +114,59 @@ function getAttendanceStatusColor(value) {
     return "error";
   }
   return "default";
+}
+
+function getAccessStatusColor(value) {
+  if (value === "ALLOWED") {
+    return "success";
+  }
+  if (value === "BLOCKED") {
+    return "error";
+  }
+  return "default";
+}
+
+function resolveLifecycleStatus(entity = {}, fallback = "") {
+  const explicit =
+    entity?.clientStatus ||
+    entity?.lifecycleStatus ||
+    entity?.statusModel?.clientStatus ||
+    entity?.statusModel?.lifecycleStatus;
+  const normalizedExplicit = String(explicit || "")
+    .trim()
+    .toUpperCase();
+  if (CLIENT_LIFECYCLE_STATUSES.includes(normalizedExplicit)) {
+    return normalizedExplicit;
+  }
+  const rawStatus = String(entity?.status || "")
+    .trim()
+    .toUpperCase();
+  return CLIENT_LIFECYCLE_STATUSES.includes(rawStatus) ? rawStatus : fallback;
+}
+
+function resolvePaymentStatus(entity = {}) {
+  const explicit = entity?.paymentStatus || entity?.statusModel?.paymentStatus || entity?.financialStatus;
+  const normalizedExplicit = String(explicit || "")
+    .trim()
+    .toUpperCase();
+  if (PAYMENT_SIGNAL_STATUSES.includes(normalizedExplicit)) {
+    return normalizedExplicit;
+  }
+  const rawStatus = String(entity?.status || "")
+    .trim()
+    .toUpperCase();
+  return PAYMENT_SIGNAL_STATUSES.includes(rawStatus) ? rawStatus : "";
+}
+
+function resolveAccessStatus(entity = {}) {
+  const value = entity?.accessStatus || entity?.statusModel?.accessStatus || "";
+  return String(value || "")
+    .trim()
+    .toUpperCase();
+}
+
+function resolveAccessReason(entity = {}) {
+  return entity?.accessReason || entity?.statusModel?.accessReason || "";
 }
 
 function getOverdueDaysForPayment(item = {}) {
@@ -225,42 +283,30 @@ function getAdmissionPaymentCandidate(rows = [], joinDate = "") {
     .sort((a, b) => a.distance - b.distance)[0]?.row;
 }
 
-function getLatestPaidPayment(rows = []) {
-  const paidRows = rows.filter((row) => {
-    const status = String(row?.status || "").toUpperCase();
-    return status === "PAID" || Boolean(row?.paidDate || row?.paidAt);
-  });
-  if (!paidRows.length) {
-    return null;
-  }
-
-  const getSortTime = (row = {}) => {
-    const candidates = [
-      row.paidDate,
-      row.paidAt,
-      row.updatedAt,
-      row.paymentDate,
-      row.dueDate,
-      row.nextPaymentDate,
-      row.createdAt,
-    ];
-    for (const value of candidates) {
-      const parsed = new Date(value || "");
-      if (!Number.isNaN(parsed.getTime())) {
-        return parsed.getTime();
-      }
-    }
-    return 0;
-  };
-
-  return paidRows
-    .slice()
-    .sort((left, right) => getSortTime(right) - getSortTime(left))[0];
-}
-
 function mergeMembershipData(client = {}, membership = {}) {
-  const membershipState = membership.membershipState || client.membershipState || client.status || "ACTIVE";
-  const paymentStatus = membership.paymentStatus || client.paymentStatus || "";
+  const clientStatus = resolveLifecycleStatus(membership) || resolveLifecycleStatus(client, "ACTIVE");
+  const paymentStatus = resolvePaymentStatus(membership) || resolvePaymentStatus(client);
+  const membershipState =
+    membership.membershipState ||
+    membership.statusModel?.membershipState ||
+    client.membershipState ||
+    client.statusModel?.membershipState ||
+    "ACTIVE";
+  const membershipStatus =
+    membership.membershipStatus ||
+    membership.statusModel?.membershipStatus ||
+    client.membershipStatus ||
+    client.statusModel?.membershipStatus ||
+    "";
+  const attendanceStatus =
+    membership.attendanceStatus ||
+    membership.statusModel?.attendanceStatus ||
+    client.attendanceStatus ||
+    client.statusModel?.attendanceStatus ||
+    "";
+  const accessStatus = resolveAccessStatus(membership) || resolveAccessStatus(client);
+  const accessReason =
+    resolveAccessReason(membership) || resolveAccessReason(client);
   const durationType =
     membership.durationType ||
     client.durationType ||
@@ -270,14 +316,19 @@ function mergeMembershipData(client = {}, membership = {}) {
     "MONTHLY";
   const merged = {
     ...client,
+    status: clientStatus,
+    clientStatus,
+    lifecycleStatus: clientStatus,
     membershipState,
     paymentStatus,
     durationType,
     paymentCycle: durationType,
     customDurationDays:
       membership.customDurationDays ?? client.customDurationDays ?? null,
-    membershipStatus: membership.membershipStatus || client.membershipStatus || "",
-    attendanceStatus: membership.attendanceStatus || client.attendanceStatus || "",
+    membershipStatus,
+    attendanceStatus,
+    accessStatus,
+    accessReason,
     lastAttendanceDate: membership.lastAttendanceDate || client.lastAttendanceDate || "",
     paymentDate: membership.paymentDate || client.paymentDate || "",
     dueDate: membership.dueDate || client.dueDate || membership.nextDueDate || client.nextDueDate || "",
@@ -308,6 +359,18 @@ function mergeMembershipData(client = {}, membership = {}) {
     reason: membership.reason || membership.statusReason || client.statusReason || "",
     policyApplied: membership.policyApplied || client.policyApplied || "",
     absentMonths: Number(membership.absentMonths ?? client.absentMonths ?? 0),
+    statusModel: {
+      ...(client.statusModel || {}),
+      ...(membership.statusModel || {}),
+      clientStatus,
+      lifecycleStatus: clientStatus,
+      membershipState,
+      membershipStatus,
+      attendanceStatus,
+      paymentStatus,
+      accessStatus,
+      accessReason,
+    },
   };
 
   return merged;
@@ -638,6 +701,8 @@ function ClientDetailsDialog({
   programs,
   paymentRows,
   loadingPayments,
+  loadingClientDetails,
+  paymentsError,
   onEdit,
   onToggleStatus,
   togglingStatus,
@@ -646,8 +711,10 @@ function ClientDetailsDialog({
 }) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const effectiveMembershipStatus =
-    client?.status === "INACTIVE" ? "BLOCKED" : client?.membershipStatus || "UNKNOWN";
+  const clientLifecycleStatus = resolveLifecycleStatus(client, "ACTIVE");
+  const effectiveMembershipStatus = client?.membershipStatus || "UNKNOWN";
+  const accessStatus = resolveAccessStatus(client);
+  const accessReason = resolveAccessReason(client);
   const selectedProgram = programs.find(
     (program) => String(program.id) === String(client?.programId || client?.program?.id || "")
   );
@@ -664,6 +731,11 @@ function ClientDetailsDialog({
           <Typography color="text.secondary">No details available.</Typography>
         ) : (
           <Stack spacing={2}>
+            {loadingClientDetails ? (
+              <Typography variant="body2" color="text.secondary">
+                Refreshing latest client details...
+              </Typography>
+            ) : null}
             <Grid container spacing={2}>
               <Grid item xs={12} lg={8}>
                 <Grid container spacing={2}>
@@ -735,6 +807,17 @@ function ClientDetailsDialog({
                   </Grid>
                   <Grid item xs={12} md={6}>
                     <Typography variant="body2" color="text.secondary">
+                      Client Status
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={clientLifecycleStatus}
+                      color={clientLifecycleStatus === "ACTIVE" ? "success" : "default"}
+                      variant="filled"
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
                       Membership Status
                     </Typography>
                     <Chip
@@ -752,6 +835,17 @@ function ClientDetailsDialog({
                       size="small"
                       label={client.attendanceStatus || "UNKNOWN"}
                       color={getAttendanceStatusColor(client.attendanceStatus)}
+                      variant="filled"
+                    />
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Access Status
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={accessStatus || "-"}
+                      color={getAccessStatusColor(accessStatus)}
                       variant="filled"
                     />
                   </Grid>
@@ -778,6 +872,12 @@ function ClientDetailsDialog({
                       Payment Signal
                     </Typography>
                     <Typography>{client.paymentStatus || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12} md={6}>
+                    <Typography variant="body2" color="text.secondary">
+                      Access Reason
+                    </Typography>
+                    <Typography sx={{ wordBreak: "break-word" }}>{accessReason || "-"}</Typography>
                   </Grid>
                   <Grid item xs={12} md={6}>
                     <Typography variant="body2" color="text.secondary">
@@ -831,13 +931,13 @@ function ClientDetailsDialog({
                   <Button
                     size="small"
                     variant="outlined"
-                    color={client.status === "ACTIVE" ? "error" : "success"}
+                    color={clientLifecycleStatus === "ACTIVE" ? "error" : "success"}
                     disabled={togglingStatus}
                     onClick={() => onToggleStatus(client)}
                   >
                     {togglingStatus
                       ? "Updating..."
-                      : client.status === "ACTIVE"
+                      : clientLifecycleStatus === "ACTIVE"
                         ? "Block"
                         : "Unblock"}
                   </Button>
@@ -848,7 +948,9 @@ function ClientDetailsDialog({
               <Typography variant="subtitle1" fontWeight={700} gutterBottom>
                 Last Paid Payment
               </Typography>
-              {loadingPayments ? (
+              {paymentsError ? (
+                <Typography color="error.main">{paymentsError}</Typography>
+              ) : loadingPayments ? (
                 <Typography color="text.secondary">Loading client payments...</Typography>
               ) : paymentRows.length ? (
                 <Stack spacing={1}>
@@ -933,13 +1035,13 @@ function ClientDetailsDialog({
           <Button
             size="small"
             variant="outlined"
-            color={client.status === "ACTIVE" ? "error" : "success"}
+            color={clientLifecycleStatus === "ACTIVE" ? "error" : "success"}
             disabled={togglingStatus}
             onClick={() => onToggleStatus(client)}
           >
             {togglingStatus
               ? "Updating..."
-              : client.status === "ACTIVE"
+              : clientLifecycleStatus === "ACTIVE"
                 ? "Block"
                 : "Unblock"}
           </Button>
@@ -961,6 +1063,7 @@ function ClientsPage() {
   const [searchInput, setSearchInput] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [formData, setFormData] = useState(defaultClientForm);
   const [formErrors, setFormErrors] = useState({});
   const [editingClientId, setEditingClientId] = useState(null);
@@ -971,8 +1074,12 @@ function ClientsPage() {
   const [successMessage, setSuccessMessage] = useState("");
   const [paymentRows, setPaymentRows] = useState([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
+  const [loadingClientDetails, setLoadingClientDetails] = useState(false);
+  const [paymentsError, setPaymentsError] = useState("");
   const [togglingStatus, setTogglingStatus] = useState(false);
   const [statusPolicy, setStatusPolicy] = useState(DEFAULT_STATUS_POLICY);
+  const detailRequestRef = useRef(0);
+  const detailCacheRef = useRef(new Map());
 
   const {
     query,
@@ -1064,6 +1171,47 @@ function ClientsPage() {
     setFormErrors({});
   };
 
+  const buildOverviewState = (clientId, overview, baseClient = {}) => {
+    const nextClient = mergeMembershipData({ ...baseClient, ...overview }, overview);
+    const nextPaymentRows = overview?.latestPaidPayment ? [overview.latestPaidPayment] : [];
+    updateDetailCache(clientId, { client: nextClient, paymentRows: nextPaymentRows });
+    return { nextClient, nextPaymentRows };
+  };
+
+  const updateDetailCache = (clientId, patch) => {
+    if (!clientId) {
+      return null;
+    }
+    const current = detailCacheRef.current.get(clientId) || {};
+    const next = { ...current, ...patch };
+    detailCacheRef.current.set(clientId, next);
+    return next;
+  };
+
+  const closeDetailDialog = () => {
+    detailRequestRef.current += 1;
+    setDetailOpen(false);
+    setLoadingClientDetails(false);
+    setLoadingPayments(false);
+    setPaymentsError("");
+  };
+
+  const handleImportCompleted = (result) => {
+    if (result?.importedCount) {
+      reload();
+    }
+    if (!result) {
+      return;
+    }
+    if (result.failedCount) {
+      setSuccessMessage(
+        `Imported ${result.importedCount} of ${result.totalRows} clients. ${result.failedCount} row(s) failed.`
+      );
+      return;
+    }
+    setSuccessMessage(`Imported ${result.importedCount} client${result.importedCount === 1 ? "" : "s"} successfully.`);
+  };
+
   const openEditDialog = async (row) => {
     setPageError("");
     try {
@@ -1096,55 +1244,81 @@ function ClientsPage() {
     if (!client?.id) {
       return;
     }
+    const detailRequestId = detailRequestRef.current;
     setPageError("");
     try {
       const membership = await getClientMembershipStatus(client.id);
-      setSelectedClient((prev) =>
-        prev?.id === client.id ? mergeMembershipData(prev, membership) : prev
-      );
+      setSelectedClient((prev) => {
+        if (prev?.id !== client.id) {
+          return prev;
+        }
+        const next = mergeMembershipData(prev, membership);
+        updateDetailCache(client.id, { client: next });
+        return next;
+      });
+      try {
+        const overview = await getClientOverview(client.id);
+        const cachedBase = detailCacheRef.current.get(client.id)?.client || client;
+        const { nextClient, nextPaymentRows } = buildOverviewState(client.id, overview, cachedBase);
+        if (detailRequestRef.current === detailRequestId) {
+          setSelectedClient((prev) => (prev?.id === client.id ? nextClient : prev));
+          setPaymentRows(nextPaymentRows);
+          setPaymentsError("");
+        }
+      } catch {
+        // Preserve the status refresh result even if overview hydration fails.
+      }
       setSuccessMessage("Membership status refreshed.");
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to refresh membership status"));
     }
   };
 
-  const openDetailDialog = async (row) => {
-    setPageError("");
-    setLoadingPayments(true);
-    setPaymentRows([]);
-    try {
-      const [detail, membershipStatus] = await Promise.all([
-        getClientById(row.id),
-        fetchClientMembershipStatus(row.id),
-      ]);
-      let latestPaidRows = [];
-      try {
-        const latestPaidResult = await getClientPayments(row.id, {
-          page: 0,
-          limit: 1,
-          sortBy: "paidDate",
-          sortOrder: "desc",
-          filters: { status: "PAID" },
-        });
-        latestPaidRows = latestPaidResult?.rows || [];
-      } catch {
-        const fallbackResult = await getClientPayments(row.id, {
-          page: 0,
-          limit: 100,
-          sortBy: "dueDate",
-          sortOrder: "desc",
-        });
-        const latestPaid = getLatestPaidPayment(fallbackResult?.rows || []);
-        latestPaidRows = latestPaid ? [latestPaid] : [];
-      }
-      setSelectedClient(mergeMembershipData(detail, membershipStatus || {}));
-      setPaymentRows(latestPaidRows);
-      setDetailOpen(true);
-    } catch (err) {
-      setPageError(normalizeApiError(err, "Unable to load client details"));
-    } finally {
-      setLoadingPayments(false);
+  const openDetailDialog = (row) => {
+    if (!row?.id) {
+      return;
     }
+    const requestId = detailRequestRef.current + 1;
+    detailRequestRef.current = requestId;
+    const clientId = row.id;
+    const cachedDetail = detailCacheRef.current.get(clientId);
+    const hasCachedClient = Boolean(cachedDetail?.client);
+    const hasCachedPayments = Array.isArray(cachedDetail?.paymentRows);
+    const previewClient = hasCachedClient
+      ? mergeMembershipData(cachedDetail.client, row)
+      : mergeMembershipData(row, {});
+
+    setPageError("");
+    setPaymentsError("");
+    setSelectedClient(previewClient);
+    setPaymentRows(hasCachedPayments ? cachedDetail.paymentRows : []);
+    setDetailOpen(true);
+    setLoadingClientDetails(!hasCachedClient);
+    setLoadingPayments(!hasCachedPayments);
+
+    getClientOverview(clientId)
+      .then((overview) => {
+        if (detailRequestRef.current !== requestId) {
+          return;
+        }
+        const { nextClient, nextPaymentRows } = buildOverviewState(clientId, overview, previewClient);
+        setSelectedClient(nextClient);
+        setPaymentRows(nextPaymentRows);
+        setPaymentsError("");
+      })
+      .catch((err) => {
+        if (detailRequestRef.current !== requestId) {
+          return;
+        }
+        setPageError(normalizeApiError(err, "Unable to load client overview"));
+        setPaymentsError(normalizeApiError(err, "Unable to load latest paid payment"));
+      })
+      .finally(() => {
+        if (detailRequestRef.current === requestId) {
+          setLoadingClientDetails(false);
+          setLoadingPayments(false);
+        }
+      });
   };
 
   const handleSaveClient = async () => {
@@ -1252,37 +1426,62 @@ function ClientsPage() {
       setPageError("Blocked status is disabled in gym policy.");
       return;
     }
-    const nextStatus = row.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    const currentLifecycleStatus = resolveLifecycleStatus(row, "ACTIVE");
+    const nextStatus = currentLifecycleStatus === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    const detailRequestId = detailRequestRef.current;
     setPageError("");
     setTogglingStatus(true);
     try {
       await updateClientStatus(row.id, nextStatus);
       setSuccessMessage(nextStatus === "INACTIVE" ? "Client blocked." : "Client unblocked.");
-      const optimisticMembershipStatus =
-        nextStatus === "INACTIVE"
-          ? "BLOCKED"
-          : row.membershipStatus === "BLOCKED"
-            ? "ACTIVE"
-            : row.membershipStatus || "ACTIVE";
-      setSelectedClient((prev) =>
-        prev?.id === row.id
-          ? mergeMembershipData(
-              {
-                ...prev,
-                status: nextStatus,
-                membershipStatus: optimisticMembershipStatus,
-              },
-              {}
-            )
-          : prev
-      );
+      setSelectedClient((prev) => {
+        if (prev?.id !== row.id) {
+          return prev;
+        }
+        const next = mergeMembershipData(
+          {
+            ...prev,
+            status: nextStatus,
+            clientStatus: nextStatus,
+            lifecycleStatus: nextStatus,
+            accessStatus: prev?.accessStatus || "",
+            accessReason: prev?.accessReason || "",
+          },
+          {}
+        );
+        updateDetailCache(row.id, { client: next });
+        return next;
+      });
       const membership = await fetchClientMembershipStatus(row.id);
       if (membership) {
-        setSelectedClient((prev) =>
-          prev?.id === row.id
-            ? mergeMembershipData({ ...prev, status: nextStatus }, membership)
-            : prev
-        );
+        setSelectedClient((prev) => {
+          if (prev?.id !== row.id) {
+            return prev;
+          }
+          const next = mergeMembershipData(
+            { ...prev, status: nextStatus, clientStatus: nextStatus, lifecycleStatus: nextStatus },
+            membership
+          );
+          updateDetailCache(row.id, { client: next });
+          return next;
+        });
+      }
+      try {
+        const overview = await getClientOverview(row.id);
+        const cachedBase = detailCacheRef.current.get(row.id)?.client || {
+          ...row,
+          status: nextStatus,
+          clientStatus: nextStatus,
+          lifecycleStatus: nextStatus,
+        };
+        const { nextClient, nextPaymentRows } = buildOverviewState(row.id, overview, cachedBase);
+        if (detailRequestRef.current === detailRequestId) {
+          setSelectedClient((prev) => (prev?.id === row.id ? nextClient : prev));
+          setPaymentRows(nextPaymentRows);
+          setPaymentsError("");
+        }
+      } catch {
+        // Keep optimistic and membership-refresh state if overview revalidation fails.
       }
       reload();
     } catch (err) {
@@ -1487,9 +1686,14 @@ function ClientsPage() {
         title="Clients"
         subtitle="Manage member profiles, plans, and billing cycle details."
         actions={
-          <Button variant="contained" startIcon={<Add />} onClick={openAddDialog}>
-            Add Client
-          </Button>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+            <Button variant="outlined" startIcon={<UploadFile />} onClick={() => setImportOpen(true)}>
+              Import Clients
+            </Button>
+            <Button variant="contained" startIcon={<Add />} onClick={openAddDialog}>
+              Add Client
+            </Button>
+          </Stack>
         }
       />
       <Stack spacing={2}>
@@ -1570,19 +1774,27 @@ function ClientsPage() {
       />
       <ClientDetailsDialog
         open={detailOpen}
-        onClose={() => setDetailOpen(false)}
+        onClose={closeDetailDialog}
         client={selectedClient}
         programs={programs}
         paymentRows={paymentRows}
         loadingPayments={loadingPayments}
+        loadingClientDetails={loadingClientDetails}
+        paymentsError={paymentsError}
         onEdit={(client) => {
-          setDetailOpen(false);
+          closeDetailDialog();
           openEditDialog(client);
         }}
         onToggleStatus={handleToggleStatus}
         togglingStatus={togglingStatus}
         onRefreshMembershipStatus={refreshMembershipStatus}
         canBlockClient={Boolean(statusPolicy.allowBlockedStatus)}
+      />
+      <ClientImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        programs={programs}
+        onImported={handleImportCompleted}
       />
       <Snackbar
         open={Boolean(pageError)}

@@ -14,6 +14,9 @@ function compactObject(source) {
 }
 
 const DURATION_VALUES = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL", "CUSTOM"];
+const CLIENT_LIFECYCLE_VALUES = ["ACTIVE", "INACTIVE"];
+const PAYMENT_STATUS_VALUES = ["PAID", "PENDING", "OVERDUE"];
+const ATTENDANCE_SESSION_VALUES = ["OPEN", "CLOSED"];
 
 function normalizeDurationType(value, fallback = "CUSTOM") {
   const normalized = String(value || "")
@@ -102,11 +105,40 @@ function mapStatusToBoolean(status, fallback = true) {
   return fallback;
 }
 
+function normalizeAttendanceSessionValue(value, fallback = "") {
+  const normalized = String(value || "")
+    .trim()
+    .toUpperCase();
+  return ATTENDANCE_SESSION_VALUES.includes(normalized) ? normalized : fallback;
+}
+
 export function normalizeClient(item = {}) {
-  const membershipState = firstDefined(item.membershipState, item.membership?.state, item.status);
-  const paymentStatus = firstDefined(item.paymentStatus, item.financialStatus);
-  const membershipStatus = firstDefined(item.membershipStatus, item.membership?.status);
-  const attendanceStatus = firstDefined(item.attendanceStatus, item.attendance?.status);
+  const rawStatus = String(firstDefined(item.status, "") || "")
+    .trim()
+    .toUpperCase();
+  const clientStatus =
+    firstDefined(
+      item.clientStatus,
+      item.lifecycleStatus,
+      item.statusModel?.clientStatus,
+      item.statusModel?.lifecycleStatus
+    ) ||
+    (CLIENT_LIFECYCLE_VALUES.includes(rawStatus) ? rawStatus : "ACTIVE");
+  const lifecycleStatus =
+    firstDefined(item.lifecycleStatus, item.clientStatus, item.statusModel?.lifecycleStatus) ||
+    clientStatus;
+  const membershipState =
+    firstDefined(item.membershipState, item.statusModel?.membershipState, item.membership?.state) ||
+    "ACTIVE";
+  const paymentStatus =
+    firstDefined(item.paymentStatus, item.statusModel?.paymentStatus, item.financialStatus) ||
+    (PAYMENT_STATUS_VALUES.includes(rawStatus) ? rawStatus : "");
+  const membershipStatus =
+    firstDefined(item.membershipStatus, item.statusModel?.membershipStatus, item.membership?.status) || "";
+  const attendanceStatus =
+    firstDefined(item.attendanceStatus, item.statusModel?.attendanceStatus, item.attendance?.status) || "";
+  const accessStatus = firstDefined(item.accessStatus, item.statusModel?.accessStatus) || "";
+  const accessReason = firstDefined(item.accessReason, item.statusModel?.accessReason) || "";
   const durationType = normalizeDurationType(
     firstDefined(
       item.durationType,
@@ -130,7 +162,9 @@ export function normalizeClient(item = {}) {
     phone: firstDefined(item.phone, item.phoneNumber) || "",
     whatsappNumber: firstDefined(item.whatsappNumber, item.whatsapp) || "",
     email: item.email || "",
-    status: item.status || "ACTIVE",
+    status: clientStatus,
+    clientStatus,
+    lifecycleStatus,
     joinDate: firstDefined(item.joinDate, item.joinedAt) || "",
     programId:
       firstDefined(
@@ -172,8 +206,20 @@ export function normalizeClient(item = {}) {
     overdueCycles: Number(firstDefined(item.overdueCycles, 0) || 0),
     membershipState: membershipState || "ACTIVE",
     paymentStatus: paymentStatus || "",
-    membershipStatus: membershipStatus || "",
-    attendanceStatus: attendanceStatus || "",
+    membershipStatus,
+    attendanceStatus,
+    accessStatus,
+    accessReason,
+    statusModel: {
+      clientStatus,
+      lifecycleStatus,
+      membershipState: membershipState || "ACTIVE",
+      membershipStatus,
+      attendanceStatus,
+      paymentStatus: paymentStatus || "",
+      accessStatus,
+      accessReason,
+    },
     lastAttendanceDate:
       firstDefined(
         item.lastAttendanceDate,
@@ -309,6 +355,9 @@ export function normalizePayment(item = {}) {
 export function normalizeAttendance(item = {}) {
   const checkIn = firstDefined(item.checkInTime, item.checkInAt, item.checkIn);
   const checkOut = firstDefined(item.checkOutTime, item.checkOutAt, item.checkOut);
+  const sessionState = normalizeAttendanceSessionValue(
+    firstDefined(item.status, item.state, item.resultStatus)
+  );
   return {
     id: item.id,
     memberCode: firstDefined(item.memberCode, item.membershipCode, item.client?.membershipCode, item.client?.memberCode) || "",
@@ -318,7 +367,8 @@ export function normalizeAttendance(item = {}) {
     attendanceDate: firstDefined(item.attendanceDate, item.date),
     source: item.source || "",
     action: firstDefined(item.action, item.eventType, item.scanAction),
-    status: firstDefined(item.status, item.resultStatus),
+    status: sessionState || firstDefined(item.status, item.resultStatus),
+    state: sessionState || firstDefined(item.state, item.status, item.resultStatus),
     message: item.message || "",
   };
 }
