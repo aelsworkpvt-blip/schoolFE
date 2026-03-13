@@ -30,9 +30,39 @@ export const apiClient = axios.create({
   timeout: 15000,
 });
 
+const PUBLIC_AUTH_PATHS = new Set([
+  "/auth/register",
+  "/auth/login",
+  "/auth/forgot-password",
+  "/auth/reset-password",
+]);
+
+function normalizeRequestPath(url = "") {
+  if (!url) {
+    return "";
+  }
+
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      return new URL(url).pathname.replace(/\/+$/, "");
+    } catch {
+      return url.replace(/\/+$/, "");
+    }
+  }
+
+  const sanitizedUrl = String(url).split("?")[0];
+  const withoutApiPrefix = sanitizedUrl.replace(/^\/?api\/v1/, "");
+  const normalizedPath = withoutApiPrefix.startsWith("/") ? withoutApiPrefix : `/${withoutApiPrefix}`;
+  return normalizedPath.replace(/\/+$/, "");
+}
+
+function isPublicAuthRequest(config) {
+  return PUBLIC_AUTH_PATHS.has(normalizeRequestPath(config?.url));
+}
+
 apiClient.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY);
-  if (token) {
+  if (token && !isPublicAuthRequest(config)) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -41,7 +71,7 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error?.response?.status === 401) {
+    if (error?.response?.status === 401 && !isPublicAuthRequest(error?.config)) {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
       localStorage.removeItem(SUBSCRIPTION_KEY);
