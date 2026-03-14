@@ -25,8 +25,8 @@ import { getGymBillingPolicy, updateGymBillingPolicy } from "../api/services/mem
 
 const OVERDUE_CHARGE_MODES = ["CHARGE_NONE", "CHARGE_PRESENT_ONLY", "CHARGE_ALL"];
 const OVERDUE_CHARGE_MODE_LABELS = {
-  CHARGE_NONE: "No overdue charge",
-  CHARGE_PRESENT_ONLY: "Charge current overdue only",
+  CHARGE_NONE: "Do not charge overdue cycles",
+  CHARGE_PRESENT_ONLY: "Charge only overdue cycles with attendance",
   CHARGE_ALL: "Charge all overdue cycles",
 };
 const DURATION_ROWS = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL", "CUSTOM"];
@@ -45,6 +45,8 @@ const defaultForm = {
   gracePeriodDays: 7,
   renewOverdueChargeMode: "CHARGE_ALL",
   rejoinOverdueChargeMode: "CHARGE_ALL",
+  chargeAdmissionFeeOnRejoin: false,
+  rejoinAdmissionFee: 0,
   allowAttendanceWhenOverdue: false,
   attendanceInactiveAfterDays: 7,
   attendanceDormantAfterDays: 30,
@@ -54,11 +56,6 @@ const FORM_GRID_SX = { width: "100%", m: 0 };
 
 function resolveGymId(user) {
   return user?.gymId || user?.gym?.id || user?.tenantId || user?.tenant?.id || "";
-}
-
-function asFinite(value, fallback) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 function asNonNegativeInt(value, fallback) {
@@ -75,6 +72,14 @@ function asMinInt(value, minValue, fallback) {
     return fallback;
   }
   return Math.max(minValue, Math.floor(parsed));
+}
+
+function asNonNegativeNumber(value, fallback) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+  return Math.max(0, parsed);
 }
 
 function normalizeChargeMode(value, fallback = defaultForm.renewOverdueChargeMode) {
@@ -216,6 +221,13 @@ function BillingPolicyPage() {
           gracePeriodDays: parsedGlobal.gracePeriodDays,
           renewOverdueChargeMode,
           rejoinOverdueChargeMode,
+          chargeAdmissionFeeOnRejoin: Boolean(
+            data.chargeAdmissionFeeOnRejoin ?? defaultForm.chargeAdmissionFeeOnRejoin
+          ),
+          rejoinAdmissionFee: asNonNegativeNumber(
+            data.rejoinAdmissionFee,
+            defaultForm.rejoinAdmissionFee
+          ),
           allowAttendanceWhenOverdue: Boolean(
             data.allowAttendanceWhenOverdue ?? defaultForm.allowAttendanceWhenOverdue
           ),
@@ -325,6 +337,10 @@ function BillingPolicyPage() {
       formData.rejoinOverdueChargeMode,
       defaultForm.rejoinOverdueChargeMode
     );
+    const rejoinAdmissionFee = asNonNegativeNumber(
+      formData.rejoinAdmissionFee,
+      defaultForm.rejoinAdmissionFee
+    );
     const inactiveAfterDays = asMinInt(
       formData.attendanceInactiveAfterDays,
       1,
@@ -351,6 +367,8 @@ function BillingPolicyPage() {
         includeAbsentOverdueOnRenew: renewOverdueChargeMode === "CHARGE_ALL",
         chargeOverdueOnRejoin: rejoinOverdueChargeMode !== "CHARGE_NONE",
         includeAbsentOverdueOnRejoin: rejoinOverdueChargeMode === "CHARGE_ALL",
+        chargeAdmissionFeeOnRejoin: Boolean(formData.chargeAdmissionFeeOnRejoin),
+        rejoinAdmissionFee,
         allowAttendanceWhenOverdue: Boolean(formData.allowAttendanceWhenOverdue),
         attendanceInactiveAfterDays: inactiveAfterDays,
         attendanceDormantAfterDays: dormantAfterDays,
@@ -368,7 +386,7 @@ function BillingPolicyPage() {
     <>
       <PageHeader
         title="Billing Rules"
-        subtitle="Set simple default rules. Change duration rows only if needed."
+        subtitle="Configure cycle-based grace, renew, and rejoin rules for each billing duration."
         actions={
           <Button
             variant="contained"
@@ -385,7 +403,7 @@ function BillingPolicyPage() {
           <Alert severity="warning">Gym details are missing in this login. Please re-login.</Alert>
         ) : null}
         <Alert severity="info">
-          Simple rule: if you edit a duration row below, that row is used. Otherwise default values are used.
+          Renew and rejoin are cycle-based per duration. Weekly means overdue weeks, monthly means overdue months, quarterly means overdue quarters, annual means overdue years, and custom means overdue custom cycles.
         </Alert>
         <Paper sx={{ p: 2.25 }}>
           <Stack spacing={3}>
@@ -419,45 +437,47 @@ function BillingPolicyPage() {
                     </Stack>
                     <Grid container spacing={2} sx={FORM_GRID_SX}>
                       <Grid item xs={12} md={4}>
-                        <TextField
-                          type="number"
-                          label="Grace Days"
-                          value={formData.gracePeriodDays}
-                          onChange={(event) => updateField("gracePeriodDays", Number(event.target.value))}
-                          fullWidth
-                          inputProps={{ min: 0, step: 1 }}
-                        />
+                          <TextField
+                            type="number"
+                            label="Grace Period (Days)"
+                            value={formData.gracePeriodDays}
+                            onChange={(event) => updateField("gracePeriodDays", Number(event.target.value))}
+                            fullWidth
+                            inputProps={{ min: 0, step: 1 }}
+                            helperText="Extra days allowed before a cycle becomes overdue."
+                          />
                       </Grid>
                       <Grid item xs={12} md={4}>
-                        <TextField
-                          type="number"
-                          label="Renew After Late Cycles"
-                          value={formData.renewAfterOverdueCycle}
-                          onChange={(event) =>
-                            updateField("renewAfterOverdueCycle", Number(event.target.value))
-                          }
-                          fullWidth
-                          inputProps={{ min: 1, step: 1 }}
-                        />
+                          <TextField
+                            type="number"
+                            label="Renew After Overdue Cycles"
+                            value={formData.renewAfterOverdueCycle}
+                            onChange={(event) =>
+                              updateField("renewAfterOverdueCycle", Number(event.target.value))
+                            }
+                            fullWidth
+                            inputProps={{ min: 1, step: 1 }}
+                            helperText="If a member misses this many billing cycles, renewal is required."
+                          />
                       </Grid>
                       <Grid item xs={12} md={4}>
-                        <TextField
-                          type="number"
-                          label="Rejoin After Late Cycles"
-                          value={formData.rejoinAfterOverdueCycle}
-                          onChange={(event) =>
-                            updateField("rejoinAfterOverdueCycle", Number(event.target.value))
-                          }
-                          fullWidth
-                          inputProps={{ min: 1, step: 1 }}
-                          helperText="Should be more than Renew After Late Cycles."
-                        />
+                          <TextField
+                            type="number"
+                            label="Rejoin After Overdue Cycles"
+                            value={formData.rejoinAfterOverdueCycle}
+                            onChange={(event) =>
+                              updateField("rejoinAfterOverdueCycle", Number(event.target.value))
+                            }
+                            fullWidth
+                            inputProps={{ min: 1, step: 1 }}
+                            helperText="If a member misses this many billing cycles, rejoin is required."
+                          />
                       </Grid>
                       <Grid item xs={12} md={6}>
                         <FormControl fullWidth>
-                          <InputLabel>Renew Overdue Charge</InputLabel>
+                          <InputLabel>Renew Overdue Charge Mode</InputLabel>
                           <Select
-                            label="Renew Overdue Charge"
+                            label="Renew Overdue Charge Mode"
                             value={formData.renewOverdueChargeMode}
                             onChange={(event) =>
                               updateField(
@@ -476,9 +496,9 @@ function BillingPolicyPage() {
                       </Grid>
                       <Grid item xs={12} md={6}>
                         <FormControl fullWidth>
-                          <InputLabel>Rejoin Overdue Charge</InputLabel>
+                          <InputLabel>Rejoin Overdue Charge Mode</InputLabel>
                           <Select
-                            label="Rejoin Overdue Charge"
+                            label="Rejoin Overdue Charge Mode"
                             value={formData.rejoinOverdueChargeMode}
                             onChange={(event) =>
                               updateField(
@@ -494,6 +514,36 @@ function BillingPolicyPage() {
                             ))}
                           </Select>
                         </FormControl>
+                      </Grid>
+                      <Grid item xs={12} md={6}>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={Boolean(formData.chargeAdmissionFeeOnRejoin)}
+                              onChange={(event) =>
+                                updateField("chargeAdmissionFeeOnRejoin", event.target.checked)
+                              }
+                            />
+                          }
+                          label="Charge admission fee on rejoin"
+                        />
+                      </Grid>
+                      <Grid item xs={12} md={6}>
+                        <TextField
+                          type="number"
+                          label="Rejoin Admission Fee"
+                          value={formData.rejoinAdmissionFee}
+                          onChange={(event) =>
+                            updateField("rejoinAdmissionFee", asNonNegativeNumber(event.target.value, 0))
+                          }
+                          fullWidth
+                          inputProps={{ min: 0, step: 0.01 }}
+                          helperText={
+                            formData.chargeAdmissionFeeOnRejoin
+                              ? "Applied only when a rejoin is processed."
+                              : "Stored for later use if rejoin admission fee is enabled."
+                          }
+                        />
                       </Grid>
                     </Grid>
                   </Stack>
@@ -512,7 +562,7 @@ function BillingPolicyPage() {
                       </Button>
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
-                      Change a row only if that duration needs different rules.
+                      Change a row only if that duration needs different cycle-based rules.
                     </Typography>
                     <Grid container spacing={1.25} sx={FORM_GRID_SX}>
                       <Grid item xs={12}>
@@ -524,17 +574,17 @@ function BillingPolicyPage() {
                           </Grid>
                           <Grid item xs={4} md={3}>
                             <Typography variant="caption" color="text.secondary">
-                              Grace
+                              Grace Period (Days)
                             </Typography>
                           </Grid>
                           <Grid item xs={4} md={3}>
                             <Typography variant="caption" color="text.secondary">
-                              Renew Threshold
+                              Renew After Overdue Cycles
                             </Typography>
                           </Grid>
                           <Grid item xs={4} md={3}>
                             <Typography variant="caption" color="text.secondary">
-                              Rejoin Threshold
+                              Rejoin After Overdue Cycles
                             </Typography>
                           </Grid>
                         </Grid>

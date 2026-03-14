@@ -48,13 +48,18 @@ import {
   ATTENDANCE_STATUSES,
   DURATION_TYPES,
   MEMBERSHIP_STATUSES,
+  PAYMENT_METHODS,
 } from "../api/endpoints";
+import { normalizePayment } from "../api/adapters";
 import { formatDate, formatCurrency } from "../utils/format";
 import { normalizeApiError } from "../api/helpers";
 import { useAuth } from "../auth/AuthContext";
 import {
+  getClientPaymentPreview,
   getClientMembershipStatus,
   getGymBillingPolicy,
+  rejoinClient,
+  renewClient,
 } from "../api/services/membershipService";
 
 const GENDER_OPTIONS = ["MALE", "FEMALE", "OTHER"];
@@ -63,6 +68,14 @@ const DEFAULT_STATUS_POLICY = {
 };
 const CLIENT_LIFECYCLE_STATUSES = ["ACTIVE", "INACTIVE"];
 const PAYMENT_SIGNAL_STATUSES = ["PAID", "PENDING", "OVERDUE"];
+const MEMBERSHIP_ACTIONS = {
+  renew: "RENEW",
+  rejoin: "REJOIN",
+};
+const defaultMembershipActionForm = {
+  paymentMethod: "CASH",
+  reference: "",
+};
 
 const defaultClientForm = {
   fullName: "",
@@ -126,6 +139,30 @@ function getAccessStatusColor(value) {
   return "default";
 }
 
+function getPaymentSignalColor(value) {
+  if (value === "PAID") {
+    return "success";
+  }
+  if (value === "OVERDUE") {
+    return "error";
+  }
+  if (value === "PENDING") {
+    return "warning";
+  }
+  return "default";
+}
+
+function formatLabel(value, fallback = "-") {
+  const normalized = String(value || "").trim();
+  if (!normalized) {
+    return fallback;
+  }
+  return normalized
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (match) => match.toUpperCase());
+}
+
 function resolveLifecycleStatus(entity = {}, fallback = "") {
   const explicit =
     entity?.clientStatus ||
@@ -167,6 +204,21 @@ function resolveAccessStatus(entity = {}) {
 
 function resolveAccessReason(entity = {}) {
   return entity?.accessReason || entity?.statusModel?.accessReason || "";
+}
+
+function getMembershipActionLabel(action) {
+  return action === MEMBERSHIP_ACTIONS.rejoin ? "Rejoin" : "Renew";
+}
+
+function getMembershipActionProgressLabel(action) {
+  return action === MEMBERSHIP_ACTIONS.rejoin ? "Rejoining..." : "Renewing...";
+}
+
+function isMembershipActionAllowed(action, preview) {
+  if (!preview) {
+    return false;
+  }
+  return action === MEMBERSHIP_ACTIONS.rejoin ? Boolean(preview.canRejoin) : Boolean(preview.canRenew);
 }
 
 function getOverdueDaysForPayment(item = {}) {
@@ -702,12 +754,15 @@ function ClientDetailsDialog({
   paymentRows,
   loadingPayments,
   loadingClientDetails,
+  loadingMembershipEligibility,
   paymentsError,
   onEdit,
   onToggleStatus,
   togglingStatus,
   onRefreshMembershipStatus,
   canBlockClient,
+  onOpenMembershipAction,
+  membershipActionBusy,
 }) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -715,6 +770,9 @@ function ClientDetailsDialog({
   const effectiveMembershipStatus = client?.membershipStatus || "UNKNOWN";
   const accessStatus = resolveAccessStatus(client);
   const accessReason = resolveAccessReason(client);
+  const canRenew = Boolean(client?.canRenew);
+  const canRejoin = Boolean(client?.canRejoin);
+  const actionReason = client?.actionReason || "";
   const selectedProgram = programs.find(
     (program) => String(program.id) === String(client?.programId || client?.program?.id || "")
   );
@@ -737,86 +795,61 @@ function ClientDetailsDialog({
               </Typography>
             ) : null}
             <Grid container spacing={2}>
-              <Grid item xs={12} lg={8}>
+              <Grid item xs={12} lg={4}>
                 <Grid container spacing={2}>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="body2" color="text.secondary">
-                      Full Name
-                    </Typography>
-                    <Typography fontWeight={600}>{client.fullName || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Member Code
                     </Typography>
                     <Typography fontWeight={600}>{client.memberCode || "-"}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="body2" color="text.secondary">
-                      Phone
-                    </Typography>
-                    <Typography>{client.phoneNumber || client.phone || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="body2" color="text.secondary">
-                      WhatsApp Number
-                    </Typography>
-                    <Typography>{client.whatsappNumber || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="body2" color="text.secondary">
-                      Email
-                    </Typography>
-                    <Typography>{client.email || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Join Date
                     </Typography>
                     <Typography>{formatDate(client.joinDate)}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Program
                     </Typography>
                     <Typography>{client.program?.name || client.programName || "-"}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Duration
                     </Typography>
                     <Typography>{client.durationType || client.paymentCycle || "-"}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Joining Fee
                     </Typography>
                     <Typography>{clientJoiningFee === null ? "-" : formatCurrency(clientJoiningFee)}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Regular Fee
                     </Typography>
                     <Typography>{clientProgramFee === null ? "-" : formatCurrency(clientProgramFee)}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Notes
+                    </Typography>
+                    <Typography sx={{ whiteSpace: "pre-wrap" }}>{client.notes || "-"}</Typography>
+                  </Grid>
+                </Grid>
+              </Grid>
+              <Grid item xs={12} lg={4}>
+                <Grid container spacing={2}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Next Payment Date
                     </Typography>
                     <Typography>{formatDate(client.nextPaymentDate)}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="body2" color="text.secondary">
-                      Client Status
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={clientLifecycleStatus}
-                      color={clientLifecycleStatus === "ACTIVE" ? "success" : "default"}
-                      variant="filled"
-                    />
-                  </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Membership Status
                     </Typography>
@@ -827,7 +860,7 @@ function ClientDetailsDialog({
                       variant="filled"
                     />
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Attendance Status
                     </Typography>
@@ -838,7 +871,7 @@ function ClientDetailsDialog({
                       variant="filled"
                     />
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Access Status
                     </Typography>
@@ -849,25 +882,25 @@ function ClientDetailsDialog({
                       variant="filled"
                     />
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Next Due Date
                     </Typography>
                     <Typography>{formatDate(client.nextDueDate || client.nextPaymentDate)}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Outstanding
                     </Typography>
                     <Typography>{formatCurrency(client.totalOutstanding || 0)}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Overdue Months
                     </Typography>
                     <Typography>{client.overdueMonths ?? 0}</Typography>
                   </Grid>
-                  <Grid item xs={12} md={6}>
+                  <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Payment Signal
                     </Typography>
@@ -889,6 +922,30 @@ function ClientDetailsDialog({
               </Grid>
               <Grid item xs={12} lg={4}>
                 <Grid container spacing={2}>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Full Name
+                    </Typography>
+                    <Typography fontWeight={600}>{client.fullName || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      WhatsApp Number
+                    </Typography>
+                    <Typography>{client.whatsappNumber || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Phone
+                    </Typography>
+                    <Typography>{client.phoneNumber || client.phone || "-"}</Typography>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Email
+                    </Typography>
+                    <Typography>{client.email || "-"}</Typography>
+                  </Grid>
                   <Grid item xs={12}>
                     <Typography variant="body2" color="text.secondary">
                       Gender
@@ -913,36 +970,68 @@ function ClientDetailsDialog({
                     </Typography>
                     <Typography>{client.address || "-"}</Typography>
                   </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Notes
-                    </Typography>
-                    <Typography sx={{ whiteSpace: "pre-wrap" }}>{client.notes || "-"}</Typography>
-                  </Grid>
                 </Grid>
               </Grid>
             </Grid>
-            {!isMobile ? (
-              <Stack direction={{ xs: "column", sm: "row" }} spacing={1} flexWrap="wrap">
-                <Button size="small" variant="outlined" onClick={() => onRefreshMembershipStatus(client)}>
-                  Refresh Status
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <Button size="small" variant="outlined" onClick={() => onRefreshMembershipStatus(client)}>
+                Refresh Status
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                disabled={membershipActionBusy || loadingMembershipEligibility || !canRenew}
+                onClick={() => onOpenMembershipAction(MEMBERSHIP_ACTIONS.renew, client)}
+                sx={{
+                  "&.Mui-disabled": {
+                    background: theme.palette.action.disabledBackground,
+                    backgroundImage: "none",
+                    color: theme.palette.text.disabled,
+                  },
+                }}
+              >
+                Renew
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                color="secondary"
+                disabled={membershipActionBusy || loadingMembershipEligibility || !canRejoin}
+                onClick={() => onOpenMembershipAction(MEMBERSHIP_ACTIONS.rejoin, client)}
+                sx={{
+                  "&.Mui-disabled": {
+                    backgroundColor: theme.palette.action.disabledBackground,
+                    color: theme.palette.text.disabled,
+                    borderColor: theme.palette.divider,
+                  },
+                }}
+              >
+                Rejoin
+              </Button>
+              {canBlockClient ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color={clientLifecycleStatus === "ACTIVE" ? "error" : "success"}
+                  disabled={togglingStatus}
+                  onClick={() => onToggleStatus(client)}
+                >
+                  {togglingStatus
+                    ? "Updating..."
+                    : clientLifecycleStatus === "ACTIVE"
+                      ? "Block"
+                      : "Unblock"}
                 </Button>
-                {canBlockClient ? (
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    color={clientLifecycleStatus === "ACTIVE" ? "error" : "success"}
-                    disabled={togglingStatus}
-                    onClick={() => onToggleStatus(client)}
-                  >
-                    {togglingStatus
-                      ? "Updating..."
-                      : clientLifecycleStatus === "ACTIVE"
-                        ? "Block"
-                        : "Unblock"}
-                  </Button>
-                ) : null}
-              </Stack>
+              ) : null}
+            </Stack>
+            {loadingMembershipEligibility ? (
+              <Typography variant="caption" color="text.secondary">
+                Checking renew/rejoin eligibility...
+              </Typography>
+            ) : actionReason && !canRenew && !canRejoin ? (
+              <Typography variant="caption" color="text.secondary">
+                Current action status: {formatLabel(actionReason)}
+              </Typography>
             ) : null}
             <Box>
               <Typography variant="subtitle1" fontWeight={700} gutterBottom>
@@ -1031,27 +1120,203 @@ function ClientDetailsDialog({
             : undefined
         }
       >
-        {isMobile && client && canBlockClient ? (
-          <Button
-            size="small"
-            variant="outlined"
-            color={clientLifecycleStatus === "ACTIVE" ? "error" : "success"}
-            disabled={togglingStatus}
-            onClick={() => onToggleStatus(client)}
-          >
-            {togglingStatus
-              ? "Updating..."
-              : clientLifecycleStatus === "ACTIVE"
-                ? "Block"
-                : "Unblock"}
-          </Button>
-        ) : null}
         {client ? (
           <Button variant="outlined" startIcon={<Edit />} onClick={() => onEdit(client)}>
             Edit
           </Button>
         ) : null}
         <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+    </ResponsiveDialog>
+  );
+}
+
+function MembershipActionDialog({
+  open,
+  action,
+  client,
+  preview,
+  loadingPreview,
+  previewError,
+  form,
+  setForm,
+  errors,
+  setErrors,
+  submitting,
+  onClose,
+  onSubmit,
+}) {
+  const actionLabel = getMembershipActionLabel(action);
+  const actionAllowed = isMembershipActionAllowed(action, preview);
+
+  const updateField = (name, value) => {
+    setForm((prev) => ({ ...prev, [name]: value }));
+    setErrors((prev) => {
+      if (!prev[name]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  };
+
+  if (!client || !action) {
+    return null;
+  }
+
+  return (
+    <ResponsiveDialog open={open} onClose={submitting ? undefined : onClose} fullWidth maxWidth="sm">
+      <DialogTitle>{`${actionLabel} Membership`}</DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          <Paper variant="outlined" sx={{ p: 1.5 }}>
+            <Stack spacing={0.75}>
+              <Typography variant="subtitle1" fontWeight={700}>
+                {client.fullName || "-"}
+              </Typography>
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                {client.memberCode ? <Chip size="small" variant="outlined" label={client.memberCode} /> : null}
+                {client.membershipStatus ? (
+                  <Chip
+                    size="small"
+                    label={client.membershipStatus}
+                    color={getMembershipStatusColor(client.membershipStatus)}
+                  />
+                ) : null}
+                {client.paymentStatus ? (
+                  <Chip size="small" label={client.paymentStatus} color={getPaymentSignalColor(client.paymentStatus)} />
+                ) : null}
+              </Stack>
+            </Stack>
+          </Paper>
+
+          {previewError ? (
+            <Alert severity={preview ? "warning" : "error"}>{previewError}</Alert>
+          ) : null}
+
+          {loadingPreview ? (
+            <Typography color="text.secondary">Loading payment preview...</Typography>
+          ) : preview ? (
+            <>
+              <Grid container spacing={1.5}>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Next Payment Date
+                  </Typography>
+                  <Typography fontWeight={600}>{formatDate(preview.nextPaymentDate || preview.paymentDate)}</Typography>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Due Date
+                  </Typography>
+                  <Typography fontWeight={600}>{formatDate(preview.dueDate)}</Typography>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Overdue Cycles
+                  </Typography>
+                  <Typography>{preview.overdueCycles ?? 0}</Typography>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Chargeable Cycles
+                  </Typography>
+                  <Typography>{preview.chargeableOverdueCycles ?? 0}</Typography>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Waived Cycles
+                  </Typography>
+                  <Typography>{preview.waivedOverdueCycles ?? 0}</Typography>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Current Cycle Amount
+                  </Typography>
+                  <Typography>{formatCurrency(preview.currentCycleAmount || 0)}</Typography>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Overdue Amount
+                  </Typography>
+                  <Typography>{formatCurrency(preview.overdueAmount || 0)}</Typography>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <Typography variant="body2" color="text.secondary">
+                    Admission Fee
+                  </Typography>
+                  <Typography>{formatCurrency(preview.admissionFee || 0)}</Typography>
+                </Grid>
+              </Grid>
+
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 1.5,
+                  background: "linear-gradient(145deg, rgba(122,102,255,0.06), rgba(82,199,255,0.04) 60%, rgba(255,255,255,0.94))",
+                }}
+              >
+                <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Total Due
+                  </Typography>
+                  <Typography variant="h6" fontWeight={700}>
+                    {formatCurrency(preview.totalDue || 0)}
+                  </Typography>
+                </Stack>
+              </Paper>
+
+              <Alert severity={actionAllowed ? "info" : "warning"}>
+                {actionAllowed
+                  ? `${actionLabel} will collect the shown amount and create the next pending cycle.`
+                  : preview.actionReason
+                    ? `${actionLabel} is not allowed right now: ${formatLabel(preview.actionReason)}`
+                    : `${actionLabel} is not allowed right now.`}
+              </Alert>
+            </>
+          ) : null}
+
+          <Grid container spacing={2}>
+            <Grid item xs={12} sm={6}>
+              <FormControl fullWidth required error={Boolean(errors.paymentMethod)}>
+                <InputLabel>Payment Method</InputLabel>
+                <Select
+                  label="Payment Method"
+                  value={form.paymentMethod}
+                  onChange={(event) => updateField("paymentMethod", event.target.value)}
+                >
+                  {PAYMENT_METHODS.map((method) => (
+                    <MenuItem key={method} value={method}>
+                      {method}
+                    </MenuItem>
+                  ))}
+                </Select>
+                {errors.paymentMethod ? <FormHelperText>{errors.paymentMethod}</FormHelperText> : null}
+              </FormControl>
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <TextField
+                label="Reference"
+                value={form.reference}
+                onChange={(event) => updateField("reference", event.target.value)}
+                fullWidth
+              />
+            </Grid>
+          </Grid>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={submitting}>
+          Cancel
+        </Button>
+        <Button
+          variant="contained"
+          onClick={onSubmit}
+          disabled={submitting || loadingPreview || !preview || !actionAllowed}
+        >
+          {submitting ? getMembershipActionProgressLabel(action) : actionLabel}
+        </Button>
       </DialogActions>
     </ResponsiveDialog>
   );
@@ -1075,11 +1340,22 @@ function ClientsPage() {
   const [paymentRows, setPaymentRows] = useState([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
   const [loadingClientDetails, setLoadingClientDetails] = useState(false);
+  const [loadingMembershipEligibility, setLoadingMembershipEligibility] = useState(false);
   const [paymentsError, setPaymentsError] = useState("");
   const [togglingStatus, setTogglingStatus] = useState(false);
+  const [membershipActionOpen, setMembershipActionOpen] = useState(false);
+  const [membershipActionType, setMembershipActionType] = useState("");
+  const [membershipActionClient, setMembershipActionClient] = useState(null);
+  const [membershipActionPreview, setMembershipActionPreview] = useState(null);
+  const [membershipActionPreviewError, setMembershipActionPreviewError] = useState("");
+  const [membershipActionLoadingPreview, setMembershipActionLoadingPreview] = useState(false);
+  const [membershipActionSubmitting, setMembershipActionSubmitting] = useState(false);
+  const [membershipActionForm, setMembershipActionForm] = useState(defaultMembershipActionForm);
+  const [membershipActionErrors, setMembershipActionErrors] = useState({});
   const [statusPolicy, setStatusPolicy] = useState(DEFAULT_STATUS_POLICY);
   const detailRequestRef = useRef(0);
   const detailCacheRef = useRef(new Map());
+  const membershipActionRequestRef = useRef(0);
 
   const {
     query,
@@ -1192,8 +1468,40 @@ function ClientsPage() {
     detailRequestRef.current += 1;
     setDetailOpen(false);
     setLoadingClientDetails(false);
+    setLoadingMembershipEligibility(false);
     setLoadingPayments(false);
     setPaymentsError("");
+  };
+
+  const closeMembershipActionDialog = (force = false) => {
+    const shouldForce = typeof force === "boolean" ? force : false;
+    if (membershipActionSubmitting && !shouldForce) {
+      return;
+    }
+    membershipActionRequestRef.current += 1;
+    setMembershipActionOpen(false);
+    setMembershipActionType("");
+    setMembershipActionClient(null);
+    setMembershipActionPreview(null);
+    setMembershipActionPreviewError("");
+    setMembershipActionLoadingPreview(false);
+    setMembershipActionForm(defaultMembershipActionForm);
+    setMembershipActionErrors({});
+  };
+
+  const revalidateClientOverview = async (clientId, fallbackBase, requestId = detailRequestRef.current) => {
+    try {
+      const overview = await getClientOverview(clientId);
+      const cachedBase = detailCacheRef.current.get(clientId)?.client || fallbackBase;
+      const { nextClient, nextPaymentRows } = buildOverviewState(clientId, overview, cachedBase);
+      if (detailRequestRef.current === requestId) {
+        setSelectedClient((prev) => (prev?.id === clientId ? nextClient : prev));
+        setPaymentRows(nextPaymentRows);
+        setPaymentsError("");
+      }
+    } catch {
+      // Preserve optimistic or returned action state if overview revalidation fails.
+    }
   };
 
   const handleImportCompleted = (result) => {
@@ -1240,12 +1548,124 @@ function ClientsPage() {
     }
   };
 
+  const openMembershipActionDialog = async (action, client) => {
+    if (!client?.id) {
+      return;
+    }
+    const requestId = membershipActionRequestRef.current + 1;
+    membershipActionRequestRef.current = requestId;
+    setMembershipActionType(action);
+    setMembershipActionClient(client);
+    setMembershipActionOpen(true);
+    setMembershipActionPreview(null);
+    setMembershipActionPreviewError("");
+    setMembershipActionLoadingPreview(true);
+    setMembershipActionForm(defaultMembershipActionForm);
+    setMembershipActionErrors({});
+
+    try {
+      const preview = await getClientPaymentPreview(client.id, action);
+      if (membershipActionRequestRef.current !== requestId) {
+        return;
+      }
+      setMembershipActionPreview(preview);
+    } catch (err) {
+      if (membershipActionRequestRef.current !== requestId) {
+        return;
+      }
+      setMembershipActionPreviewError(normalizeApiError(err, `Unable to load ${getMembershipActionLabel(action).toLowerCase()} preview`));
+    } finally {
+      if (membershipActionRequestRef.current === requestId) {
+        setMembershipActionLoadingPreview(false);
+      }
+    }
+  };
+
+  const handleMembershipActionSubmit = async () => {
+    if (!membershipActionClient?.id || !membershipActionType) {
+      return;
+    }
+
+    const nextErrors = {};
+    if (!membershipActionForm.paymentMethod) {
+      nextErrors.paymentMethod = "Payment method is required.";
+    }
+    setMembershipActionErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    const clientId = membershipActionClient.id;
+    const detailRequestId = detailRequestRef.current;
+    const actionLabel = getMembershipActionLabel(membershipActionType);
+    const actionRunner =
+      membershipActionType === MEMBERSHIP_ACTIONS.rejoin ? rejoinClient : renewClient;
+
+    setMembershipActionSubmitting(true);
+    setPageError("");
+    try {
+      const result = await actionRunner(clientId, {
+        paymentMethod: membershipActionForm.paymentMethod,
+        reference: String(membershipActionForm.reference || "").trim() || undefined,
+        idempotencyKey: `${membershipActionType}-${clientId}-${Date.now()}`,
+      });
+
+      const paidPayment = result?.payment ? normalizePayment(result.payment) : null;
+      setSelectedClient((prev) => {
+        if (prev?.id !== clientId) {
+          return prev;
+        }
+        const next = mergeMembershipData(
+          {
+            ...prev,
+            status: result?.status?.clientStatus || result?.status?.lifecycleStatus || prev.status,
+            clientStatus:
+              result?.status?.clientStatus || result?.status?.lifecycleStatus || prev.clientStatus,
+            lifecycleStatus:
+              result?.status?.clientStatus || result?.status?.lifecycleStatus || prev.lifecycleStatus,
+            nextPaymentDate: result?.nextCycle?.nextPaymentDate || prev.nextPaymentDate,
+            nextDueDate: result?.nextCycle?.dueDate || prev.nextDueDate,
+            dueDate: result?.nextCycle?.dueDate || prev.dueDate,
+            paymentDate: result?.nextCycle?.paymentDate || prev.paymentDate,
+          },
+          result?.status || {}
+        );
+        updateDetailCache(clientId, {
+          client: next,
+          ...(paidPayment ? { paymentRows: [paidPayment] } : {}),
+        });
+        return next;
+      });
+      if (paidPayment) {
+        setPaymentRows([paidPayment]);
+      }
+
+      setSuccessMessage(
+        result?.idempotentReplay
+          ? `${actionLabel} was already processed earlier.`
+          : `Client ${actionLabel.toLowerCase()}ed successfully.`
+      );
+      closeMembershipActionDialog(true);
+      reload();
+      await revalidateClientOverview(
+        clientId,
+        detailCacheRef.current.get(clientId)?.client || membershipActionClient,
+        detailRequestId
+      );
+    } catch (err) {
+      setMembershipActionPreviewError(normalizeApiError(err, `Unable to ${actionLabel.toLowerCase()} client`));
+    } finally {
+      setMembershipActionSubmitting(false);
+    }
+  };
+
   const refreshMembershipStatus = async (client) => {
     if (!client?.id) {
       return;
     }
     const detailRequestId = detailRequestRef.current;
     setPageError("");
+    setLoadingMembershipEligibility(true);
     try {
       const membership = await getClientMembershipStatus(client.id);
       setSelectedClient((prev) => {
@@ -1256,21 +1676,18 @@ function ClientsPage() {
         updateDetailCache(client.id, { client: next });
         return next;
       });
-      try {
-        const overview = await getClientOverview(client.id);
-        const cachedBase = detailCacheRef.current.get(client.id)?.client || client;
-        const { nextClient, nextPaymentRows } = buildOverviewState(client.id, overview, cachedBase);
-        if (detailRequestRef.current === detailRequestId) {
-          setSelectedClient((prev) => (prev?.id === client.id ? nextClient : prev));
-          setPaymentRows(nextPaymentRows);
-          setPaymentsError("");
-        }
-      } catch {
-        // Preserve the status refresh result even if overview hydration fails.
-      }
+      await revalidateClientOverview(
+        client.id,
+        detailCacheRef.current.get(client.id)?.client || client,
+        detailRequestId
+      );
       setSuccessMessage("Membership status refreshed.");
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to refresh membership status"));
+    } finally {
+      if (detailRequestRef.current === detailRequestId) {
+        setLoadingMembershipEligibility(false);
+      }
     }
   };
 
@@ -1294,14 +1711,36 @@ function ClientsPage() {
     setPaymentRows(hasCachedPayments ? cachedDetail.paymentRows : []);
     setDetailOpen(true);
     setLoadingClientDetails(!hasCachedClient);
+    setLoadingMembershipEligibility(true);
     setLoadingPayments(!hasCachedPayments);
+
+    fetchClientMembershipStatus(clientId)
+      .then((membership) => {
+        if (!membership || detailRequestRef.current !== requestId) {
+          return;
+        }
+        setSelectedClient((prev) => {
+          if (prev?.id !== clientId) {
+            return prev;
+          }
+          const next = mergeMembershipData(prev, membership);
+          updateDetailCache(clientId, { client: next });
+          return next;
+        });
+      })
+      .finally(() => {
+        if (detailRequestRef.current === requestId) {
+          setLoadingMembershipEligibility(false);
+        }
+      });
 
     getClientOverview(clientId)
       .then((overview) => {
         if (detailRequestRef.current !== requestId) {
           return;
         }
-        const { nextClient, nextPaymentRows } = buildOverviewState(clientId, overview, previewClient);
+        const cachedBase = detailCacheRef.current.get(clientId)?.client || previewClient;
+        const { nextClient, nextPaymentRows } = buildOverviewState(clientId, overview, cachedBase);
         setSelectedClient(nextClient);
         setPaymentRows(nextPaymentRows);
         setPaymentsError("");
@@ -1466,23 +1905,16 @@ function ClientsPage() {
           return next;
         });
       }
-      try {
-        const overview = await getClientOverview(row.id);
-        const cachedBase = detailCacheRef.current.get(row.id)?.client || {
+      await revalidateClientOverview(
+        row.id,
+        detailCacheRef.current.get(row.id)?.client || {
           ...row,
           status: nextStatus,
           clientStatus: nextStatus,
           lifecycleStatus: nextStatus,
-        };
-        const { nextClient, nextPaymentRows } = buildOverviewState(row.id, overview, cachedBase);
-        if (detailRequestRef.current === detailRequestId) {
-          setSelectedClient((prev) => (prev?.id === row.id ? nextClient : prev));
-          setPaymentRows(nextPaymentRows);
-          setPaymentsError("");
-        }
-      } catch {
-        // Keep optimistic and membership-refresh state if overview revalidation fails.
-      }
+        },
+        detailRequestId
+      );
       reload();
     } catch (err) {
       setPageError(normalizeApiError(err, "Unable to change client status"));
@@ -1780,6 +2212,7 @@ function ClientsPage() {
         paymentRows={paymentRows}
         loadingPayments={loadingPayments}
         loadingClientDetails={loadingClientDetails}
+        loadingMembershipEligibility={loadingMembershipEligibility}
         paymentsError={paymentsError}
         onEdit={(client) => {
           closeDetailDialog();
@@ -1789,6 +2222,23 @@ function ClientsPage() {
         togglingStatus={togglingStatus}
         onRefreshMembershipStatus={refreshMembershipStatus}
         canBlockClient={Boolean(statusPolicy.allowBlockedStatus)}
+        onOpenMembershipAction={openMembershipActionDialog}
+        membershipActionBusy={membershipActionLoadingPreview || membershipActionSubmitting}
+      />
+      <MembershipActionDialog
+        open={membershipActionOpen}
+        action={membershipActionType}
+        client={membershipActionClient}
+        preview={membershipActionPreview}
+        loadingPreview={membershipActionLoadingPreview}
+        previewError={membershipActionPreviewError}
+        form={membershipActionForm}
+        setForm={setMembershipActionForm}
+        errors={membershipActionErrors}
+        setErrors={setMembershipActionErrors}
+        submitting={membershipActionSubmitting}
+        onClose={closeMembershipActionDialog}
+        onSubmit={handleMembershipActionSubmit}
       />
       <ClientImportDialog
         open={importOpen}

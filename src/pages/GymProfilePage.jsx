@@ -68,6 +68,7 @@ function InfoField({ label, value, tone = "primary" }) {
       sx={{
         p: 1.5,
         height: "100%",
+        minWidth: 0,
         backgroundColor:
           tone === "subtle"
             ? "transparent"
@@ -81,7 +82,11 @@ function InfoField({ label, value, tone = "primary" }) {
       <Typography variant="caption" color="text.secondary">
         {label}
       </Typography>
-      <Typography variant="subtitle1" fontWeight={700} sx={{ mt: 0.45 }}>
+      <Typography
+        variant="subtitle1"
+        fontWeight={700}
+        sx={{ mt: 0.45, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}
+      >
         {value || "-"}
       </Typography>
     </Paper>
@@ -229,7 +234,7 @@ function GymProfilePage() {
           Gym identity fields are read-only right now. Billing behavior can be changed from Billing Policy.
         </Alert>
 
-        <Grid container spacing={2}>
+        <Grid container spacing={2} sx={{ width: "100%", m: 0 }}>
           <Grid item xs={12} lg={7}>
             <Paper sx={{ p: 2.25, height: "100%" }}>
               <Stack spacing={2}>
@@ -250,7 +255,7 @@ function GymProfilePage() {
                   <Chip label={roleLabel} color="primary" variant="outlined" />
                 </Stack>
                 <Divider />
-                <Grid container spacing={1.5}>
+                <Grid container spacing={1.5} sx={{ width: "100%", m: 0 }}>
                   <Grid item xs={12} sm={6}>
                     <InfoField label="Gym Name" value={gymName} />
                   </Grid>
@@ -316,7 +321,7 @@ function GymProfilePage() {
                     </Typography>
                   ) : null}
                 </Box>
-                <Grid container spacing={1.5}>
+                <Grid container spacing={1.5} sx={{ width: "100%", m: 0 }}>
                   <Grid item xs={12} sm={6}>
                     <InfoField
                       label="Plan"
@@ -375,7 +380,7 @@ function GymProfilePage() {
                     variant={onboardingCompleted ? "filled" : "outlined"}
                   />
                 </Stack>
-                <Grid container spacing={1.5}>
+                <Grid container spacing={1.5} sx={{ width: "100%", m: 0 }}>
                   <Grid item xs={12} sm={6}>
                     <InfoField
                       label="Programs"
@@ -438,20 +443,20 @@ function GymProfilePage() {
                   />
                 </Stack>
                 <Divider />
-                <Grid container spacing={1.5}>
+                <Grid container spacing={1.5} sx={{ width: "100%", m: 0 }}>
                   <Grid item xs={12} sm={6} md={3}>
-                    <InfoField label="Grace Days" value={String(policySnapshot.gracePeriodDays)} tone="subtle" />
+                    <InfoField label="Grace Period (Days)" value={String(policySnapshot.gracePeriodDays)} tone="subtle" />
                   </Grid>
                   <Grid item xs={12} sm={6} md={3}>
                     <InfoField
-                      label="Renew After Late Cycles"
+                      label="Renew After Overdue Cycles"
                       value={String(policySnapshot.renewAfterOverdueCycle)}
                       tone="subtle"
                     />
                   </Grid>
                   <Grid item xs={12} sm={6} md={3}>
                     <InfoField
-                      label="Rejoin After Late Cycles"
+                      label="Rejoin After Overdue Cycles"
                       value={String(policySnapshot.rejoinAfterOverdueCycle)}
                       tone="subtle"
                     />

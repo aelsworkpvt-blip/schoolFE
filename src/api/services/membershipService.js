@@ -8,6 +8,13 @@ export async function getClientMembershipStatus(clientId) {
   return extractPayload(response) || {};
 }
 
+export async function getClientPaymentPreview(clientId, action) {
+  const response = await apiClient.get(API_ENDPOINTS.clients.paymentPreview(clientId), {
+    params: { action },
+  });
+  return extractPayload(response) || {};
+}
+
 export async function rejoinClient(clientId, payload = {}) {
   const response = await apiClient.post(API_ENDPOINTS.clients.rejoin(clientId), payload);
   return extractPayload(response) || {};

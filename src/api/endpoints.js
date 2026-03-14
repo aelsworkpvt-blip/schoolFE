@@ -18,6 +18,7 @@ export const API_ENDPOINTS = {
     status: (id) => `/clients/${id}/status`,
     membershipStatus: (id) => `/clients/${id}/status`,
     payments: (id) => `/clients/${id}/payments`,
+    paymentPreview: (id) => `/clients/${id}/payment-preview`,
     rejoin: (id) => `/clients/${id}/rejoin`,
     renew: (id) => `/clients/${id}/renew`,
     freeze: (id) => `/clients/${id}/freeze`,
