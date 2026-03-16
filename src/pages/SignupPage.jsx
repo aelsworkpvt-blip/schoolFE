@@ -11,7 +11,9 @@ import {
   Stack,
   TextField,
   Typography,
+  useTheme,
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import { useAuth } from "../auth/AuthContext";
 import { resolveOnboardingPath } from "../auth/onboarding";
 
@@ -57,6 +59,8 @@ function validateSignupForm(form) {
 }
 
 function SignupPage() {
+  const theme = useTheme();
+  const isDarkMode = theme.palette.mode === "dark";
   const { isAuthenticated, onboarding, loading, register, bootstrapping } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState(defaultForm);
@@ -123,16 +127,26 @@ function SignupPage() {
         minHeight: "100vh",
         display: "grid",
         placeItems: "center",
+        px: 2,
         background:
-          "radial-gradient(circle at 15% 12%, rgba(253, 189, 102, 0.32), transparent 32%), radial-gradient(circle at 84% 78%, rgba(101, 196, 255, 0.24), transparent 34%), linear-gradient(135deg, #102235 0%, #173955 58%, #0d1829 100%)",
+          isDarkMode
+            ? "radial-gradient(circle at 15% 12%, rgba(253, 189, 102, 0.18), transparent 32%), radial-gradient(circle at 84% 78%, rgba(101, 196, 255, 0.16), transparent 34%), linear-gradient(135deg, #0c1320 0%, #162235 58%, #0b1019 100%)"
+            : "radial-gradient(circle at 15% 12%, rgba(253, 189, 102, 0.24), transparent 32%), radial-gradient(circle at 84% 78%, rgba(101, 196, 255, 0.2), transparent 34%), linear-gradient(135deg, #f7f9ff 0%, #edf4ff 58%, #f5f8ff 100%)",
       }}
     >
       <Container maxWidth="sm">
         <Paper
           sx={{
             p: { xs: 3, sm: 4 },
+            border: "1px solid",
+            borderColor: isDarkMode ? alpha(theme.palette.primary.light, 0.16) : alpha(theme.palette.primary.main, 0.14),
+            boxShadow: isDarkMode
+              ? "0 28px 64px rgba(2, 6, 14, 0.46)"
+              : "0 24px 60px rgba(61, 48, 136, 0.16)",
             background:
-              "linear-gradient(180deg, rgba(255,255,255,0.97) 0%, rgba(245,249,255,0.98) 100%)",
+              isDarkMode
+                ? "linear-gradient(180deg, rgba(22,31,46,0.98) 0%, rgba(18,26,39,0.98) 100%)"
+                : "linear-gradient(180deg, rgba(255,255,255,0.97) 0%, rgba(245,249,255,0.98) 100%)",
           }}
         >
           <Stack spacing={2}>

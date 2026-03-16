@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Chip,
+  Drawer,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -43,7 +44,6 @@ import {
   updateClientStatus,
 } from "../api/services/clientService";
 import { getPrograms } from "../api/services/programService";
-import { getClientPayments, markPaymentPaid } from "../api/services/paymentService";
 import {
   ATTENDANCE_STATUSES,
   DURATION_TYPES,
@@ -221,30 +221,6 @@ function isMembershipActionAllowed(action, preview) {
   return action === MEMBERSHIP_ACTIONS.rejoin ? Boolean(preview.canRejoin) : Boolean(preview.canRenew);
 }
 
-function getOverdueDaysForPayment(item = {}) {
-  const status = String(item.status || "").toUpperCase();
-  if (status === "PAID") {
-    return 0;
-  }
-  const knownOverdueDays = Number(item.overdueDays);
-  if (Number.isFinite(knownOverdueDays)) {
-    return Math.max(0, knownOverdueDays);
-  }
-  const dueDateValue = item.dueDate || item.nextDueDate || item.nextPaymentDate;
-  if (!dueDateValue) {
-    return 0;
-  }
-  const dueDate = new Date(dueDateValue);
-  if (Number.isNaN(dueDate.getTime())) {
-    return 0;
-  }
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  dueDate.setHours(0, 0, 0, 0);
-  const diffInDays = Math.floor((today.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
-  return Math.max(0, diffInDays);
-}
-
 function normalizeDurationType(value) {
   const normalized = String(value || "")
     .trim()
@@ -295,44 +271,6 @@ function getProgramFeeByDuration(program, durationType) {
 function getProgramAdmissionFee(program) {
   const parsed = Number(program?.admissionFee);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-}
-
-function parseDay(value) {
-  if (!value) {
-    return null;
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return null;
-  }
-  parsed.setHours(0, 0, 0, 0);
-  return parsed;
-}
-
-function resolvePaymentAnchorDate(row = {}) {
-  return row.paymentDate || row.cycleStartDate || row.dueDate || row.nextPaymentDate || row.createdAt || "";
-}
-
-function getAdmissionPaymentCandidate(rows = [], joinDate = "") {
-  const unpaidRows = rows.filter((row) => {
-    return row?.id && !row?.paidDate && !row?.paidAt;
-  });
-  if (!unpaidRows.length) {
-    return null;
-  }
-
-  const joinDay = parseDay(joinDate);
-  if (!joinDay) {
-    return unpaidRows[0];
-  }
-
-  return unpaidRows
-    .map((row) => {
-      const anchor = parseDay(resolvePaymentAnchorDate(row));
-      const distance = anchor ? Math.abs(anchor.getTime() - joinDay.getTime()) : Number.MAX_SAFE_INTEGER;
-      return { row, distance };
-    })
-    .sort((a, b) => a.distance - b.distance)[0]?.row;
 }
 
 function mergeMembershipData(client = {}, membership = {}) {
@@ -426,6 +364,16 @@ function mergeMembershipData(client = {}, membership = {}) {
   };
 
   return merged;
+}
+
+function mergeDefinedValues(base = {}, patch = {}) {
+  const next = { ...base };
+  Object.entries(patch || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      next[key] = value;
+    }
+  });
+  return next;
 }
 
 function resolveGymId(user) {
@@ -746,6 +694,145 @@ function ClientFormDialog({
   );
 }
 
+function getClientInitials(value) {
+  const tokens = String(value || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!tokens.length) {
+    return "?";
+  }
+  return tokens
+    .slice(0, 2)
+    .map((token) => token[0]?.toUpperCase() || "")
+    .join("");
+}
+
+function isEmptyDetailValue(value) {
+  return value === undefined || value === null || value === "";
+}
+
+function DetailField({ label, value, children, emphasis = "default", preserveWhitespace = false }) {
+  const resolvedValue = isEmptyDetailValue(value) ? "-" : value;
+  const isEmpty = !children && resolvedValue === "-";
+  const color =
+    emphasis === "critical" && !isEmpty
+      ? "error.main"
+      : isEmpty
+        ? "text.disabled"
+        : "text.primary";
+
+  return (
+    <Stack spacing={0.45} sx={{ minWidth: 0 }}>
+      <Typography
+        variant="caption"
+        sx={{
+          color: "text.secondary",
+          fontWeight: 700,
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+        }}
+      >
+        {label}
+      </Typography>
+      {children || (
+        <Typography
+          variant={emphasis === "strong" || emphasis === "critical" ? "subtitle1" : "body1"}
+          fontWeight={emphasis === "strong" || emphasis === "critical" ? 700 : 500}
+          color={color}
+          sx={{
+            wordBreak: "break-word",
+            whiteSpace: preserveWhitespace ? "pre-wrap" : "normal",
+          }}
+        >
+          {resolvedValue}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
+function DetailSection({ title, description, children, sx = {} }) {
+  return (
+    <Paper
+      variant="outlined"
+      sx={{
+        p: { xs: 2, md: 2.5 },
+        borderRadius: 3,
+        height: "100%",
+        backgroundColor: "background.paper",
+        ...sx,
+      }}
+    >
+      <Stack spacing={2}>
+        <Box>
+          <Typography variant="subtitle1" fontWeight={700}>
+            {title}
+          </Typography>
+          {description ? (
+            <Typography variant="body2" color="text.secondary">
+              {description}
+            </Typography>
+          ) : null}
+        </Box>
+        {children}
+      </Stack>
+    </Paper>
+  );
+}
+
+function SummaryMetric({ label, value, tone = "default" }) {
+  const theme = useTheme();
+  const toneStyles =
+    tone === "critical"
+      ? {
+          backgroundColor:
+            theme.palette.mode === "dark" ? "rgba(244, 67, 54, 0.16)" : "rgba(244, 67, 54, 0.08)",
+          valueColor: "error.main",
+        }
+      : tone === "accent"
+        ? {
+            backgroundColor:
+              theme.palette.mode === "dark" ? "rgba(25, 118, 210, 0.18)" : "rgba(25, 118, 210, 0.08)",
+            valueColor: "primary.main",
+          }
+        : {
+            backgroundColor:
+              theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.03)",
+            valueColor: "text.primary",
+          };
+
+  return (
+    <Box
+      sx={{
+        p: 1.5,
+        borderRadius: 2.5,
+        border: "1px solid",
+        borderColor: "divider",
+        backgroundColor: toneStyles.backgroundColor,
+        height: "100%",
+      }}
+    >
+      <Stack spacing={0.5}>
+        <Typography
+          variant="caption"
+          sx={{
+            color: "text.secondary",
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+          }}
+        >
+          {label}
+        </Typography>
+        <Typography variant="subtitle1" fontWeight={700} color={toneStyles.valueColor} sx={{ wordBreak: "break-word" }}>
+          {isEmptyDetailValue(value) ? "-" : value}
+        </Typography>
+      </Stack>
+    </Box>
+  );
+}
+
 function ClientDetailsDialog({
   open,
   onClose,
@@ -759,7 +846,6 @@ function ClientDetailsDialog({
   onEdit,
   onToggleStatus,
   togglingStatus,
-  onRefreshMembershipStatus,
   canBlockClient,
   onOpenMembershipAction,
   membershipActionBusy,
@@ -780,263 +866,403 @@ function ClientDetailsDialog({
   const clientProgramFee = getProgramFeeByDuration(selectedProgram, clientDuration);
   const clientAdmissionFee = getProgramAdmissionFee(selectedProgram);
   const clientJoiningFee = clientProgramFee === null ? null : clientProgramFee + clientAdmissionFee;
+  const programName = client?.program?.name || client?.programName || "-";
+  const durationLabel = client?.durationType || client?.paymentCycle || "-";
+  const phoneValue = client?.phoneNumber || client?.phone || "";
+  const outstandingAmount = Number(client?.totalOutstanding || 0);
+  const drawerScrollbarSx =
+    theme.palette.mode === "dark"
+      ? {
+          scrollbarWidth: "thin",
+          scrollbarColor: "rgba(151, 163, 189, 0.42) rgba(255, 255, 255, 0.05)",
+          "&::-webkit-scrollbar": {
+            width: 10,
+            height: 10,
+          },
+          "&::-webkit-scrollbar-track": {
+            backgroundColor: "rgba(255, 255, 255, 0.05)",
+            borderRadius: 999,
+          },
+          "&::-webkit-scrollbar-thumb": {
+            backgroundColor: "rgba(151, 163, 189, 0.42)",
+            borderRadius: 999,
+            border: "2px solid rgba(29, 39, 56, 0.92)",
+          },
+          "&::-webkit-scrollbar-thumb:hover": {
+            backgroundColor: "rgba(192, 202, 229, 0.52)",
+          },
+        }
+      : {
+          scrollbarWidth: "thin",
+          scrollbarColor: "rgba(122, 102, 255, 0.28) rgba(122, 102, 255, 0.08)",
+          "&::-webkit-scrollbar": {
+            width: 10,
+            height: 10,
+          },
+          "&::-webkit-scrollbar-track": {
+            backgroundColor: "rgba(122, 102, 255, 0.08)",
+            borderRadius: 999,
+          },
+          "&::-webkit-scrollbar-thumb": {
+            backgroundColor: "rgba(122, 102, 255, 0.28)",
+            borderRadius: 999,
+            border: "2px solid rgba(244, 246, 255, 0.98)",
+          },
+          "&::-webkit-scrollbar-thumb:hover": {
+            backgroundColor: "rgba(122, 102, 255, 0.42)",
+          },
+        };
 
   return (
-    <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md" scroll="body">
-      <DialogTitle>Client Details</DialogTitle>
-      <DialogContent dividers sx={{ overflowY: "visible", pb: isMobile ? 10 : 2 }}>
+    <Drawer
+      anchor="right"
+      open={open}
+      onClose={onClose}
+      PaperProps={{
+        sx: {
+          width: { xs: "100%", md: 1400 },
+          maxWidth: "100vw",
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          overflow: "hidden",
+        },
+      }}
+    >
+      <DialogTitle sx={{ pb: 1 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
+          <Stack spacing={0.25}>
+            <Typography variant="h6" fontWeight={700}>
+              Client Details
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Member profile, payment state, and next actions.
+            </Typography>
+          </Stack>
+          <Stack direction="row" spacing={1}> 
+            {client ? (
+              <Button variant="outlined" startIcon={<Edit />} onClick={() => onEdit(client)}>
+                Edit
+              </Button>
+            ) : null}
+            <Button onClick={onClose}>Close</Button>
+          </Stack>
+        </Stack>
+      </DialogTitle>
+      <DialogContent
+        dividers
+        sx={{
+          ...drawerScrollbarSx,
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          overflowY: { xs: "auto", md: "hidden" },
+          pb: isMobile ? 10 : 3,
+          minHeight: 0,
+        }}
+      >
         {!client ? (
           <Typography color="text.secondary">No details available.</Typography>
         ) : (
-          <Stack spacing={2}>
+          <Stack spacing={2.5} sx={{ flex: { md: 1 }, minHeight: 0 }}>
             {loadingClientDetails ? (
               <Typography variant="body2" color="text.secondary">
                 Refreshing latest client details...
               </Typography>
             ) : null}
-            <Grid container spacing={2}>
-              <Grid item xs={12} lg={4}>
-                <Grid container spacing={2}>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Member Code
-                    </Typography>
-                    <Typography fontWeight={600}>{client.memberCode || "-"}</Typography>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", md: "320px minmax(0, 1fr)" },
+                gap: 3,
+                alignItems: "start",
+                height: { xs: "auto", md: "100%" },
+                minHeight: { xs: "auto", md: 0 },
+                flex: { md: 1 },
+                overflow: { xs: "visible", md: "hidden" },
+              }}
+            >
+              <Stack
+                spacing={2}
+                sx={{
+                  minWidth: 0,
+                  position: { md: "sticky" },
+                  top: { md: 0 },
+                  alignSelf: "start",
+                }}
+              >
+            <Paper
+              variant="outlined"
+              sx={{
+                p: { xs: 2, md: 2.5 },
+                borderRadius: 4,
+                background:
+                  theme.palette.mode === "dark"
+                    ? "linear-gradient(140deg, rgba(25, 118, 210, 0.18), rgba(21, 101, 192, 0.1) 42%, rgba(18, 18, 18, 0.96))"
+                    : "linear-gradient(140deg, rgba(25, 118, 210, 0.08), rgba(46, 125, 50, 0.05) 44%, rgba(255, 255, 255, 0.98))",
+              }}
+            >
+              <Stack spacing={2.5}>
+                <Stack spacing={2}>
+                  <Stack direction="row" spacing={1.5} alignItems="center">
+                    <Avatar
+                      src={client.photo || undefined}
+                      sx={{
+                        width: { xs: 56, md: 64 },
+                        height: { xs: 56, md: 64 },
+                        bgcolor: "primary.main",
+                        color: "primary.contrastText",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {getClientInitials(client.fullName || client.memberCode)}
+                    </Avatar>
+                    <Stack spacing={0.5}>
+                      <Typography variant={isMobile ? "h5" : "h4"} fontWeight={800}>
+                        {client.fullName || "-"}
+                      </Typography>
+                      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                        <Chip size="small" variant="outlined" label={`Member Code: ${client.memberCode || "-"}`} />
+                      </Stack>
+                    </Stack>
+                  </Stack>
+                </Stack>
+
+                <Grid container spacing={1.5}>
+                  <Grid item xs={12} sm={6} md={12}>
+                    <SummaryMetric label="Next Payment" value={formatDate(client.nextPaymentDate)} tone="accent" />
                   </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Join Date
-                    </Typography>
-                    <Typography>{formatDate(client.joinDate)}</Typography>
+                  <Grid item xs={12} sm={6} md={12}>
+                    <SummaryMetric
+                      label="Outstanding"
+                      value={formatCurrency(outstandingAmount)}
+                      tone={outstandingAmount > 0 ? "critical" : "default"}
+                    />
                   </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Program
-                    </Typography>
-                    <Typography>{client.program?.name || client.programName || "-"}</Typography>
+                  <Grid item xs={12} sm={6} md={12}>
+                    <SummaryMetric label="Program" value={programName} />
                   </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Duration
-                    </Typography>
-                    <Typography>{client.durationType || client.paymentCycle || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Joining Fee
-                    </Typography>
-                    <Typography>{clientJoiningFee === null ? "-" : formatCurrency(clientJoiningFee)}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Regular Fee
-                    </Typography>
-                    <Typography>{clientProgramFee === null ? "-" : formatCurrency(clientProgramFee)}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Notes
-                    </Typography>
-                    <Typography sx={{ whiteSpace: "pre-wrap" }}>{client.notes || "-"}</Typography>
+                  <Grid item xs={12} sm={6} md={12}>
+                    <SummaryMetric label="Duration" value={durationLabel} />
                   </Grid>
                 </Grid>
+              </Stack>
+            </Paper>
+            <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.25 }, borderRadius: 3 }}>
+              <Stack spacing={1.5}>
+                <Box sx={{ minHeight: 24 }}>
+                  {loadingMembershipEligibility ? (
+                    <Typography variant="body2" color="text.secondary">
+                      Checking renew/rejoin eligibility...
+                    </Typography>
+                  ) : actionReason ? (
+                    <Typography variant="body2" color="text.secondary">
+                      Current action status: {formatLabel(actionReason)}
+                    </Typography>
+                  ) : null}
+                </Box>
+
+                <Stack spacing={1} useFlexGap>
+                  <Button
+                    variant="contained"
+                    size="medium"
+                    disabled={membershipActionBusy || loadingMembershipEligibility || !canRenew}
+                    onClick={() => onOpenMembershipAction(MEMBERSHIP_ACTIONS.renew, client)}
+                    sx={{
+                      minWidth: 132,
+                      "&.Mui-disabled": {
+                        background: theme.palette.action.disabledBackground,
+                        backgroundImage: "none",
+                        color: theme.palette.text.disabled,
+                      },
+                    }}
+                  >
+                    Renew
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    color="secondary"
+                    size="medium"
+                    disabled={membershipActionBusy || loadingMembershipEligibility || !canRejoin}
+                    onClick={() => onOpenMembershipAction(MEMBERSHIP_ACTIONS.rejoin, client)}
+                    sx={{
+                      minWidth: 132,
+                      "&.Mui-disabled": {
+                        backgroundColor: theme.palette.action.disabledBackground,
+                        color: theme.palette.text.disabled,
+                        borderColor: theme.palette.divider,
+                      },
+                    }}
+                  >
+                    Rejoin
+                  </Button>
+                  {canBlockClient ? (
+                    <Button
+                      variant="outlined"
+                      color={clientLifecycleStatus === "ACTIVE" ? "error" : "success"}
+                      disabled={togglingStatus}
+                      onClick={() => onToggleStatus(client)}
+                    >
+                      {togglingStatus
+                        ? "Updating..."
+                        : clientLifecycleStatus === "ACTIVE"
+                          ? "Block"
+                          : "Unblock"}
+                    </Button>
+                  ) : null}
+                </Stack>
+              </Stack>
+            </Paper>
+              </Stack>
+              <Stack
+                spacing={2}
+                sx={{
+                  ...drawerScrollbarSx,
+                  minWidth: 0,
+                  minHeight: { xs: "auto", md: 0 },
+                  height: { xs: "auto", md: "100%" },
+                  overflowY: { xs: "visible", md: "auto" },
+                  overflowX: "hidden",
+                  scrollbarGutter: { md: "stable" },
+                  pb: { xs: 2, md: 10 },
+                  pr: { xs: 0, md: 2 },
+                }}
+              >
+            <Grid container spacing={2} sx={{ m: 0, width: "100%" }}>
+              <Grid item xs={12}>
+                <DetailSection title="Membership Info" description="Current access and activity status.">
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Program" value={programName} />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Duration" value={durationLabel} />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Join Date" value={formatDate(client.joinDate)} />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField
+                        label="Membership Status"
+                        children={
+                          <Chip
+                            size="small"
+                            label={effectiveMembershipStatus}
+                            color={getMembershipStatusColor(effectiveMembershipStatus)}
+                          />
+                        }
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField
+                        label="Attendance Status"
+                        children={
+                          <Chip
+                            size="small"
+                            label={client.attendanceStatus || "UNKNOWN"}
+                            color={getAttendanceStatusColor(client.attendanceStatus)}
+                          />
+                        }
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField
+                        label="Access Status"
+                        children={<Chip size="small" label={accessStatus || "-"} color={getAccessStatusColor(accessStatus)} />}
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Last Attendance" value={formatDate(client.lastAttendanceDate)} />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Access Reason" value={accessReason} />
+                    </Grid>
+                  </Grid>
+                </DetailSection>
               </Grid>
-              <Grid item xs={12} lg={4}>
-                <Grid container spacing={2}>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Next Payment Date
-                    </Typography>
-                    <Typography>{formatDate(client.nextPaymentDate)}</Typography>
+              <Grid item xs={12}>
+                <DetailSection title="Financial Info" description="Billing state and balance overview.">
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField
+                        label="Joining Fee"
+                        value={clientJoiningFee === null ? "" : formatCurrency(clientJoiningFee)}
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField
+                        label="Regular Fee"
+                        value={clientProgramFee === null ? "" : formatCurrency(clientProgramFee)}
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Next Payment Date" value={formatDate(client.nextPaymentDate)} emphasis="strong" />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Next Due Date" value={formatDate(client.nextDueDate || client.nextPaymentDate)} />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField
+                        label="Outstanding"
+                        value={formatCurrency(outstandingAmount)}
+                        emphasis={outstandingAmount > 0 ? "critical" : "strong"}
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField label="Overdue Months" value={client.overdueMonths ?? 0} />
+                    </Grid>
+                    <Grid item xs={12} sm={6}>
+                      <DetailField
+                        label="Payment Signal"
+                        children={
+                          client.paymentStatus ? (
+                            <Chip size="small" label={client.paymentStatus} color={getPaymentSignalColor(client.paymentStatus)} />
+                          ) : (
+                            <Typography variant="body1" color="text.disabled">
+                              -
+                            </Typography>
+                          )
+                        }
+                      />
+                    </Grid>
                   </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Membership Status
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={effectiveMembershipStatus}
-                      color={getMembershipStatusColor(effectiveMembershipStatus)}
-                      variant="filled"
-                    />
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Attendance Status
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={client.attendanceStatus || "UNKNOWN"}
-                      color={getAttendanceStatusColor(client.attendanceStatus)}
-                      variant="filled"
-                    />
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Access Status
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={accessStatus || "-"}
-                      color={getAccessStatusColor(accessStatus)}
-                      variant="filled"
-                    />
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Next Due Date
-                    </Typography>
-                    <Typography>{formatDate(client.nextDueDate || client.nextPaymentDate)}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Outstanding
-                    </Typography>
-                    <Typography>{formatCurrency(client.totalOutstanding || 0)}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Overdue Months
-                    </Typography>
-                    <Typography>{client.overdueMonths ?? 0}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Payment Signal
-                    </Typography>
-                    <Typography>{client.paymentStatus || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="body2" color="text.secondary">
-                      Access Reason
-                    </Typography>
-                    <Typography sx={{ wordBreak: "break-word" }}>{accessReason || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="body2" color="text.secondary">
-                      Last Attendance
-                    </Typography>
-                    <Typography>{formatDate(client.lastAttendanceDate)}</Typography>
-                  </Grid>
-                </Grid>
+                </DetailSection>
               </Grid>
-              <Grid item xs={12} lg={4}>
-                <Grid container spacing={2}>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Full Name
-                    </Typography>
-                    <Typography fontWeight={600}>{client.fullName || "-"}</Typography>
+              <Grid item xs={12}>
+                <DetailSection title="Contact / Personal Info" description="Reachability and member profile details.">
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <DetailField label="Phone" value={phoneValue} />
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <DetailField label="WhatsApp Number" value={client.whatsappNumber} />
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <DetailField label="Email" value={client.email} />
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <DetailField label="Gender" value={client.gender} />
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <DetailField
+                        label="Age"
+                        value={client.age !== "" && client.age !== null && client.age !== undefined ? client.age : ""}
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <DetailField label="Emergency Number" value={client.emergencyContact} />
+                    </Grid>
+                    <Grid item xs={12} md={6}>
+                      <DetailField label="Address" value={client.address} />
+                    </Grid>
+                    <Grid item xs={12}>
+                      <DetailField label="Notes" value={client.notes} preserveWhitespace />
+                    </Grid>
                   </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      WhatsApp Number
-                    </Typography>
-                    <Typography>{client.whatsappNumber || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Phone
-                    </Typography>
-                    <Typography>{client.phoneNumber || client.phone || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Email
-                    </Typography>
-                    <Typography>{client.email || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Gender
-                    </Typography>
-                    <Typography>{client.gender || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Age
-                    </Typography>
-                    <Typography>{client.age !== "" && client.age !== null && client.age !== undefined ? client.age : "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Emergency Number
-                    </Typography>
-                    <Typography>{client.emergencyContact || "-"}</Typography>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="body2" color="text.secondary">
-                      Address
-                    </Typography>
-                    <Typography>{client.address || "-"}</Typography>
-                  </Grid>
-                </Grid>
+                </DetailSection>
               </Grid>
             </Grid>
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              <Button size="small" variant="outlined" onClick={() => onRefreshMembershipStatus(client)}>
-                Refresh Status
-              </Button>
-              <Button
-                size="small"
-                variant="contained"
-                disabled={membershipActionBusy || loadingMembershipEligibility || !canRenew}
-                onClick={() => onOpenMembershipAction(MEMBERSHIP_ACTIONS.renew, client)}
-                sx={{
-                  "&.Mui-disabled": {
-                    background: theme.palette.action.disabledBackground,
-                    backgroundImage: "none",
-                    color: theme.palette.text.disabled,
-                  },
-                }}
-              >
-                Renew
-              </Button>
-              <Button
-                size="small"
-                variant="outlined"
-                color="secondary"
-                disabled={membershipActionBusy || loadingMembershipEligibility || !canRejoin}
-                onClick={() => onOpenMembershipAction(MEMBERSHIP_ACTIONS.rejoin, client)}
-                sx={{
-                  "&.Mui-disabled": {
-                    backgroundColor: theme.palette.action.disabledBackground,
-                    color: theme.palette.text.disabled,
-                    borderColor: theme.palette.divider,
-                  },
-                }}
-              >
-                Rejoin
-              </Button>
-              {canBlockClient ? (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color={clientLifecycleStatus === "ACTIVE" ? "error" : "success"}
-                  disabled={togglingStatus}
-                  onClick={() => onToggleStatus(client)}
-                >
-                  {togglingStatus
-                    ? "Updating..."
-                    : clientLifecycleStatus === "ACTIVE"
-                      ? "Block"
-                      : "Unblock"}
-                </Button>
-              ) : null}
-            </Stack>
-            {loadingMembershipEligibility ? (
-              <Typography variant="caption" color="text.secondary">
-                Checking renew/rejoin eligibility...
-              </Typography>
-            ) : actionReason && !canRenew && !canRejoin ? (
-              <Typography variant="caption" color="text.secondary">
-                Current action status: {formatLabel(actionReason)}
-              </Typography>
-            ) : null}
-            <Box>
-              <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                Last Paid Payment
-              </Typography>
+            <DetailSection title="Last Paid Payment" description="Most recent successful payment snapshot.">
               {paymentsError ? (
                 <Typography color="error.main">{paymentsError}</Typography>
               ) : loadingPayments ? (
@@ -1044,51 +1270,41 @@ function ClientDetailsDialog({
               ) : paymentRows.length ? (
                 <Stack spacing={1}>
                   {paymentRows.map((item) => (
-                    <Paper key={item.id} sx={{ p: 1.5 }}>
-                      <Grid container spacing={1}>
-                        <Grid item xs={12} sm={6} md={2}>
-                          <Typography variant="body2" color="text.secondary">
-                            Next Payment Date
-                          </Typography>
-                          <Typography>{formatDate(item.nextPaymentDate)}</Typography>
+                    <Paper
+                      key={item.id}
+                      variant="outlined"
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2.5,
+                        backgroundColor:
+                          theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.03)" : "rgba(15, 23, 42, 0.02)",
+                      }}
+                    >
+                      <Grid container spacing={2}>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="Last Paid Date" value={formatDate(item.paidDate || item.paidAt)} emphasis="strong" />
                         </Grid>
-                        <Grid item xs={12} sm={6} md={2}>
-                          <Typography variant="body2" color="text.secondary">
-                            Due Date
-                          </Typography>
-                          <Typography>{formatDate(item.dueDate)}</Typography>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="Amount" value={formatCurrency(item.amount)} />
                         </Grid>
-                        <Grid item xs={12} sm={6} md={2}>
-                          <Typography variant="body2" color="text.secondary">
-                            Overdue Days
-                          </Typography>
-                          <Typography>{getOverdueDaysForPayment(item)}</Typography>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="Duration" value={item.durationType || item.paymentCycle || ""} />
                         </Grid>
-                        <Grid item xs={12} sm={6} md={2}>
-                          <Typography variant="body2" color="text.secondary">
-                            Amount
-                          </Typography>
-                          <Typography>{formatCurrency(item.amount)}</Typography>
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={2}>
-                          <Typography variant="body2" color="text.secondary">
-                            Duration
-                          </Typography>
-                          <Typography>{item.durationType || item.paymentCycle || "-"}</Typography>
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={2}>
-                          <Typography variant="body2" color="text.secondary">
-                            Status
-                          </Typography>
-                          <Chip
-                            size="small"
-                            label={item.status || "-"}
-                            color={
-                              item.status === "PAID"
-                                ? "success"
-                                : item.status === "OVERDUE"
-                                  ? "error"
-                                  : "warning"
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField
+                            label="Status"
+                            children={
+                              <Chip
+                                size="small"
+                                label={item.status || "-"}
+                                color={
+                                  item.status === "PAID"
+                                    ? "success"
+                                    : item.status === "OVERDUE"
+                                      ? "error"
+                                      : "warning"
+                                }
+                              />
                             }
                           />
                         </Grid>
@@ -1099,6 +1315,8 @@ function ClientDetailsDialog({
               ) : (
                 <Typography color="text.secondary">No paid payments found for this client.</Typography>
               )}
+            </DetailSection>
+              </Stack>
             </Box>
           </Stack>
         )}
@@ -1116,18 +1334,20 @@ function ClientDetailsDialog({
                 px: 2,
                 py: 1.25,
                 gap: 1,
+                justifyContent: "space-between",
               }
-            : undefined
+            : {
+                borderTop: "1px solid",
+                borderColor: "divider",
+                px: 3,
+                py: 1.75,
+                justifyContent: "space-between",
+              }
         }
       >
-        {client ? (
-          <Button variant="outlined" startIcon={<Edit />} onClick={() => onEdit(client)}>
-            Edit
-          </Button>
-        ) : null}
-        <Button onClick={onClose}>Close</Button>
+        <Box />
       </DialogActions>
-    </ResponsiveDialog>
+    </Drawer>
   );
 }
 
@@ -1323,6 +1543,7 @@ function MembershipActionDialog({
 }
 
 function ClientsPage() {
+  const theme = useTheme();
   const { user } = useAuth();
   const gymId = resolveGymId(user);
   const [searchInput, setSearchInput] = useState("");
@@ -1448,7 +1669,7 @@ function ClientsPage() {
   };
 
   const buildOverviewState = (clientId, overview, baseClient = {}) => {
-    const nextClient = mergeMembershipData({ ...baseClient, ...overview }, overview);
+    const nextClient = mergeMembershipData(mergeDefinedValues(baseClient, overview), overview);
     const nextPaymentRows = overview?.latestPaidPayment ? [overview.latestPaidPayment] : [];
     updateDetailCache(clientId, { client: nextClient, paymentRows: nextPaymentRows });
     return { nextClient, nextPaymentRows };
@@ -1659,38 +1880,6 @@ function ClientsPage() {
     }
   };
 
-  const refreshMembershipStatus = async (client) => {
-    if (!client?.id) {
-      return;
-    }
-    const detailRequestId = detailRequestRef.current;
-    setPageError("");
-    setLoadingMembershipEligibility(true);
-    try {
-      const membership = await getClientMembershipStatus(client.id);
-      setSelectedClient((prev) => {
-        if (prev?.id !== client.id) {
-          return prev;
-        }
-        const next = mergeMembershipData(prev, membership);
-        updateDetailCache(client.id, { client: next });
-        return next;
-      });
-      await revalidateClientOverview(
-        client.id,
-        detailCacheRef.current.get(client.id)?.client || client,
-        detailRequestId
-      );
-      setSuccessMessage("Membership status refreshed.");
-    } catch (err) {
-      setPageError(normalizeApiError(err, "Unable to refresh membership status"));
-    } finally {
-      if (detailRequestRef.current === detailRequestId) {
-        setLoadingMembershipEligibility(false);
-      }
-    }
-  };
-
   const openDetailDialog = (row) => {
     if (!row?.id) {
       return;
@@ -1811,45 +2000,8 @@ function ClientsPage() {
         await updateClient(editingClientId, payload);
         setSuccessMessage("Client updated successfully.");
       } else {
-        const createdClient = await createClient(payload);
-        let admissionMarkedPaid = false;
-        let admissionAutoPayFailed = false;
-        if (createdClient?.id) {
-          try {
-            const paymentList = await getClientPayments(createdClient.id, {
-              page: 0,
-              limit: 20,
-              sortBy: "dueDate",
-              sortOrder: "asc",
-            });
-            const admissionPayment = getAdmissionPaymentCandidate(paymentList?.rows || [], formData.joinDate);
-            if (admissionPayment?.id) {
-              const paidAt = formData.joinDate
-                ? new Date(`${formData.joinDate}T00:00:00`).toISOString()
-                : new Date().toISOString();
-              await markPaymentPaid(admissionPayment.id, {
-                paymentMethod: "CASH",
-                paidDate: paidAt,
-                paidAt,
-                reference: `ADM-${Date.now()}`,
-              });
-              admissionMarkedPaid = true;
-            } else {
-              const alreadyPaid = (paymentList?.rows || []).some((row) => row?.paidDate || row?.paidAt);
-              admissionMarkedPaid = alreadyPaid;
-              admissionAutoPayFailed = !alreadyPaid;
-            }
-          } catch (paymentErr) {
-            admissionAutoPayFailed = true;
-          }
-        }
-        if (admissionMarkedPaid) {
-          setSuccessMessage("Client added and admission payment marked as paid.");
-        } else if (admissionAutoPayFailed) {
-          setSuccessMessage("Client added. Admission auto-payment failed; please mark it from Payments.");
-        } else {
-          setSuccessMessage("Client added successfully.");
-        }
+        await createClient(payload);
+        setSuccessMessage("Client added successfully.");
       }
       closeFormDialog();
       reload();
@@ -2034,9 +2186,13 @@ function ClientsPage() {
             "transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease, background-color 220ms ease",
           "&:hover": {
             transform: "translateY(-2px)",
-            boxShadow: "0 16px 26px rgba(65, 58, 126, 0.14)",
-            borderColor: "rgba(122,102,255,0.44)",
-            backgroundColor: "#ffffff",
+            boxShadow:
+              theme.palette.mode === "dark"
+                ? "0 12px 22px rgba(4, 8, 18, 0.45)"
+                : "0 16px 26px rgba(65, 58, 126, 0.14)",
+            borderColor:
+              theme.palette.mode === "dark" ? "rgba(167,179,205,0.2)" : "rgba(122,102,255,0.44)",
+            backgroundColor: theme.palette.mode === "dark" ? "rgba(20,26,38,0.9)" : "#ffffff",
           },
           "&:active": {
             transform: "translateY(0px)",
@@ -2220,7 +2376,6 @@ function ClientsPage() {
         }}
         onToggleStatus={handleToggleStatus}
         togglingStatus={togglingStatus}
-        onRefreshMembershipStatus={refreshMembershipStatus}
         canBlockClient={Boolean(statusPolicy.allowBlockedStatus)}
         onOpenMembershipAction={openMembershipActionDialog}
         membershipActionBusy={membershipActionLoadingPreview || membershipActionSubmitting}

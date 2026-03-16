@@ -13,6 +13,8 @@ import ClientsPage from "../pages/ClientsPage";
 import ProgramsPage from "../pages/ProgramsPage";
 import PaymentsPage from "../pages/PaymentsPage";
 import AttendancePage from "../pages/AttendancePage";
+import AttendanceScannerPage from "../pages/AttendanceScannerPage";
+import AttendanceHistoryPage from "../pages/AttendanceHistoryPage";
 import ReportsPage from "../pages/ReportsPage";
 import RemindersPage from "../pages/RemindersPage";
 import BillingPolicyPage from "../pages/BillingPolicyPage";
@@ -52,7 +54,11 @@ function AppRouter() {
         <Route path="/clients" element={<ClientsPage />} />
         <Route path="/programs" element={<ProgramsPage />} />
         <Route path="/payments" element={<PaymentsPage />} />
-        <Route path="/attendance" element={<AttendancePage />} />
+        <Route path="/attendance" element={<AttendancePage />}>
+          <Route index element={<Navigate to="scanner" replace />} />
+          <Route path="scanner" element={<AttendanceScannerPage />} />
+          <Route path="history" element={<AttendanceHistoryPage />} />
+        </Route>
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/reminders" element={<RemindersPage />} />
         <Route path="/gym-profile" element={<GymProfilePage />} />
