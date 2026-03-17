@@ -20,6 +20,7 @@ import {
   Snackbar,
   Stack,
   TextField,
+  Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
@@ -27,6 +28,7 @@ import {
 import {
   Add,
   Edit,
+  InfoOutlined,
   RemoveRedEye,
   UploadFile,
 } from "@mui/icons-material";
@@ -36,6 +38,7 @@ import ServerTable from "../components/common/ServerTable";
 import ClientImportDialog from "../components/clients/ClientImportDialog";
 import useServerTable from "../hooks/useServerTable";
 import {
+  changeClientProgram,
   createClient,
   getClientById,
   getClientOverview,
@@ -93,6 +96,16 @@ const defaultClientForm = {
   notes: "",
   photo: "",
 };
+
+function createClientProgramDraft(source = {}) {
+  const durationType = normalizeDurationType(source.durationType || source.paymentCycle || "MONTHLY");
+  return {
+    programId: source.programId || source.packageId || source.program?.id || "",
+    durationType,
+    customDurationDays:
+      durationType === "CUSTOM" ? String(source.customDurationDays || "") : "",
+  };
+}
 
 function getMembershipStatusColor(value) {
   if (value === "ACTIVE") {
@@ -396,6 +409,7 @@ function ClientFormDialog({
   setErrors,
   programs,
   isEditing,
+  editingProgramSnapshot,
   submitting,
 }) {
   const updateField = (name, value) => {
@@ -431,12 +445,34 @@ function ClientFormDialog({
     : customDurationInvalid
       ? "Enter a valid custom duration between 1 and 3650 days."
       : "Required for custom duration.";
+  const existingScheduledProgramChange = form.scheduledProgramChange || null;
+  const hasPendingProgramSelectionChange =
+    Boolean(isEditing && editingProgramSnapshot) &&
+    (String(form.programId || "") !== String(editingProgramSnapshot?.programId || "") ||
+      String(selectedDuration || "MONTHLY") !== String(editingProgramSnapshot?.durationType || "MONTHLY") ||
+      String(showCustomDuration ? form.customDurationDays || "" : "") !==
+        String(editingProgramSnapshot?.customDurationDays || ""));
+  const programChangeChipProgramName = hasPendingProgramSelectionChange
+    ? selectedProgram?.name || "-"
+    : existingScheduledProgramChange?.packageName || existingScheduledProgramChange?.programName || "-";
+  const programChangeChipDuration = hasPendingProgramSelectionChange
+    ? selectedDuration
+    : existingScheduledProgramChange?.durationType || "-";
+  const showProgramChangeChip = hasPendingProgramSelectionChange || Boolean(existingScheduledProgramChange);
 
   return (
     <ResponsiveDialog open={open} onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>{isEditing ? "Edit Client" : "Add Client"}</DialogTitle>
       <DialogContent dividers>
         <Grid container spacing={2} mt={0}>
+          {isEditing ? (
+            <Grid item xs={12}>
+              <Alert severity="info">
+                Program and duration changes are scheduled from the next billing cycle. The current
+                cycle remains unchanged.
+              </Alert>
+            </Grid>
+          ) : null}
           <Grid item xs={12} md={6}>
             <TextField
               label="Full Name"
@@ -489,66 +525,76 @@ function ClientFormDialog({
             />
           </Grid>
           <Grid item xs={12} md={6}>
-            <FormControl fullWidth required error={Boolean(errors.programId)}>
-              <InputLabel>Program / Package</InputLabel>
-              <Select
-                label="Program / Package"
-                value={form.programId}
-                onChange={(event) => {
-                  const nextProgramId = event.target.value;
-                  const nextProgram = programs.find(
-                    (program) => String(program.id) === String(nextProgramId)
-                  );
-                  const nextDurations = getProgramAvailableDurations(nextProgram);
-                  const nextDurationType = nextDurations.includes(selectedDuration)
-                    ? selectedDuration
-                    : nextDurations[0] || "MONTHLY";
-                  setForm((prev) => ({
-                    ...prev,
-                    programId: nextProgramId,
-                    durationType: nextDurationType,
-                    customDurationDays:
-                      nextDurationType === "CUSTOM" ? prev.customDurationDays : "",
-                  }));
-                  setErrors((prev) => {
-                    if (!prev.programId && !prev.durationType && !prev.customDurationDays) {
-                      return prev;
-                    }
-                    const next = { ...prev };
-                    delete next.programId;
-                    delete next.durationType;
-                    if (nextDurationType !== "CUSTOM") {
-                      delete next.customDurationDays;
-                    }
-                    return next;
-                  });
-                }}
-              >
-                {programs.map((program) => {
-                  const programDurations = getProgramAvailableDurations(program);
-                  const displayDuration = programDurations.includes(selectedDuration)
-                    ? selectedDuration
-                    : programDurations[0] || "MONTHLY";
-                  const displayFee = getProgramFeeByDuration(program, displayDuration);
-                  const displayAdmissionFee = getProgramAdmissionFee(program);
-                  return (
-                    <MenuItem key={program.id} value={program.id}>
-                      <Stack spacing={0.2}>
-                        <Typography variant="body2" fontWeight={600}>
-                          {program.name}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          {displayFee === null
-                            ? `Admission ${formatCurrency(displayAdmissionFee)}`
-                            : `${formatCurrency(displayFee)} + Admission ${formatCurrency(displayAdmissionFee)}`}
-                        </Typography>
-                      </Stack>
-                    </MenuItem>
-                  );
-                })}
-              </Select>
-              {errors.programId ? <FormHelperText>{errors.programId}</FormHelperText> : null}
-            </FormControl>
+            <Stack spacing={1}>
+              <FormControl fullWidth required error={Boolean(errors.programId)}>
+                <InputLabel>Program / Package</InputLabel>
+                <Select
+                  label="Program / Package"
+                  value={form.programId}
+                  onChange={(event) => {
+                    const nextProgramId = event.target.value;
+                    const nextProgram = programs.find(
+                      (program) => String(program.id) === String(nextProgramId)
+                    );
+                    const nextDurations = getProgramAvailableDurations(nextProgram);
+                    const nextDurationType = nextDurations.includes(selectedDuration)
+                      ? selectedDuration
+                      : nextDurations[0] || "MONTHLY";
+                    setForm((prev) => ({
+                      ...prev,
+                      programId: nextProgramId,
+                      durationType: nextDurationType,
+                      customDurationDays:
+                        nextDurationType === "CUSTOM" ? prev.customDurationDays : "",
+                    }));
+                    setErrors((prev) => {
+                      if (!prev.programId && !prev.durationType && !prev.customDurationDays) {
+                        return prev;
+                      }
+                      const next = { ...prev };
+                      delete next.programId;
+                      delete next.durationType;
+                      if (nextDurationType !== "CUSTOM") {
+                        delete next.customDurationDays;
+                      }
+                      return next;
+                    });
+                  }}
+                >
+                  {programs.map((program) => {
+                    const programDurations = getProgramAvailableDurations(program);
+                    const displayDuration = programDurations.includes(selectedDuration)
+                      ? selectedDuration
+                      : programDurations[0] || "MONTHLY";
+                    const displayFee = getProgramFeeByDuration(program, displayDuration);
+                    const displayAdmissionFee = getProgramAdmissionFee(program);
+                    return (
+                      <MenuItem key={program.id} value={program.id}>
+                        <Stack spacing={0.2}>
+                          <Typography variant="body2" fontWeight={600}>
+                            {program.name}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {displayFee === null
+                              ? `Admission ${formatCurrency(displayAdmissionFee)}`
+                              : `${formatCurrency(displayFee)} + Admission ${formatCurrency(displayAdmissionFee)}`}
+                          </Typography>
+                        </Stack>
+                      </MenuItem>
+                    );
+                  })}
+                </Select>
+                {errors.programId ? <FormHelperText>{errors.programId}</FormHelperText> : null}
+              </FormControl>
+              {showProgramChangeChip ? (
+                <ProgramChangeInfoChip
+                  programName={programChangeChipProgramName}
+                  durationType={programChangeChipDuration}
+                  label="Program change pending"
+                  effectiveFrom={existingScheduledProgramChange?.effectiveFrom}
+                />
+              ) : null}
+            </Stack>
           </Grid>
           <Grid item xs={12} md={6}>
             <FormControl fullWidth required error={Boolean(errors.durationType)}>
@@ -839,6 +885,73 @@ function SummaryMetric({ label, value, tone = "default" }) {
   );
 }
 
+function ProgramChangeInfoChip({
+  programName,
+  durationType,
+  label = "Change Scheduled",
+  iconOnly = false,
+  effectiveFrom = "",
+}) {
+  if (!programName && !durationType) {
+    return null;
+  }
+
+  const tooltipTitle = (
+    <Stack spacing={0.25} sx={{ py: 0.25 }}>
+      <Typography variant="caption" sx={{ color: "common.white", fontWeight: 700 }}>
+        {label}
+      </Typography>
+      <Typography variant="caption" sx={{ color: "common.white" }}>
+        Program selected: {programName || "-"}
+      </Typography>
+      <Typography variant="caption" sx={{ color: "common.white" }}>
+        Duration: {formatLabel(durationType, "-")}
+      </Typography>
+      {effectiveFrom ? (
+        <Typography variant="caption" sx={{ color: "common.white" }}>
+          Effective from: {formatDate(effectiveFrom)}
+        </Typography>
+      ) : null}
+    </Stack>
+  );
+
+  return (
+    <Tooltip arrow placement="top" title={tooltipTitle}>
+      {iconOnly ? (
+        <Box
+          component="span"
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "warning.main",
+            cursor: "help",
+            lineHeight: 0,
+          }}
+        >
+          <InfoOutlined sx={{ fontSize: 16 }} />
+        </Box>
+      ) : (
+        <Chip
+          size="small"
+          icon={<InfoOutlined sx={{ fontSize: 15 }} />}
+          label={label}
+          color="warning"
+          variant="outlined"
+          sx={{
+            height: 24,
+            "& .MuiChip-label": {
+              px: 1,
+              fontSize: "0.7rem",
+              fontWeight: 700,
+            },
+          }}
+        />
+      )}
+    </Tooltip>
+  );
+}
+
 function ClientDetailsDialog({
   open,
   onClose,
@@ -874,6 +987,9 @@ function ClientDetailsDialog({
   const clientJoiningFee = clientProgramFee === null ? null : clientProgramFee + clientAdmissionFee;
   const programName = client?.program?.name || client?.programName || "-";
   const durationLabel = client?.durationType || client?.paymentCycle || "-";
+  const scheduledProgramChange = client?.scheduledProgramChange || null;
+  const scheduledProgramName =
+    scheduledProgramChange?.packageName || scheduledProgramChange?.programName || "-";
   const phoneValue = client?.phoneNumber || client?.phone || "";
   const outstandingAmount = Number(client?.totalOutstanding || 0);
   const drawerScrollbarSx =
@@ -1052,6 +1168,14 @@ function ClientDetailsDialog({
                     <SummaryMetric label="Duration" value={durationLabel} />
                   </Grid>
                 </Grid>
+                {scheduledProgramChange ? (
+                  <ProgramChangeInfoChip
+                    programName={scheduledProgramName}
+                    durationType={scheduledProgramChange.durationType}
+                    label="Program change pending"
+                    effectiveFrom={scheduledProgramChange.effectiveFrom}
+                  />
+                ) : null}
               </Stack>
             </Paper>
             <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.25 }, borderRadius: 3 }}>
@@ -1234,6 +1358,48 @@ function ClientDetailsDialog({
                   </Grid>
                 </DetailSection>
               </Grid>
+              {scheduledProgramChange ? (
+                <Grid item xs={12}>
+                  <DetailSection
+                    title="Scheduled Program Change"
+                    description="Upcoming package change that will apply from the next billing cycle."
+                  >
+                    <Grid container spacing={2}>
+                      <Grid item xs={12} sm={6}>
+                        <DetailField label="Upcoming Program" value={scheduledProgramName} emphasis="strong" />
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <DetailField
+                          label="Upcoming Duration"
+                          value={scheduledProgramChange.durationType || "-"}
+                        />
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <DetailField label="Status" value={formatLabel(scheduledProgramChange.status, "-")} />
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <DetailField label="Mode" value={formatLabel(scheduledProgramChange.mode, "-")} />
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <DetailField
+                          label="Effective From"
+                          value={formatDate(
+                            scheduledProgramChange.effectiveFrom ||
+                              scheduledProgramChange.nextPaymentDate ||
+                              scheduledProgramChange.paymentDate
+                          )}
+                        />
+                      </Grid>
+                      <Grid item xs={12} sm={6}>
+                        <DetailField
+                          label="Upcoming Amount"
+                          value={formatCurrency(scheduledProgramChange.amount || 0)}
+                        />
+                      </Grid>
+                    </Grid>
+                  </DetailSection>
+                </Grid>
+              ) : null}
               <Grid item xs={12}>
                 <DetailSection title="Contact / Personal Info" description="Reachability and member profile details.">
                   <Grid container spacing={2}>
@@ -1556,6 +1722,7 @@ function ClientsPage() {
   const [formData, setFormData] = useState(defaultClientForm);
   const [formErrors, setFormErrors] = useState({});
   const [editingClientId, setEditingClientId] = useState(null);
+  const [editingClientProgramSnapshot, setEditingClientProgramSnapshot] = useState(null);
   const [selectedClient, setSelectedClient] = useState(null);
   const [programs, setPrograms] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -1580,7 +1747,6 @@ function ClientsPage() {
   const detailRequestRef = useRef(0);
   const detailCacheRef = useRef(new Map());
   const membershipActionRequestRef = useRef(0);
-
   const {
     query,
     rows,
@@ -1657,10 +1823,11 @@ function ClientsPage() {
     fetchPrograms();
   }, []);
 
-  const derivedRows = useMemo(() => rows.map((row) => mergeMembershipData(row, {})), [rows]);
+  const derivedRows = rows.map((row) => mergeMembershipData(row, {}));
 
   const openAddDialog = () => {
     setEditingClientId(null);
+    setEditingClientProgramSnapshot(null);
     setFormData(defaultClientForm);
     setFormErrors({});
     setFormOpen(true);
@@ -1669,6 +1836,7 @@ function ClientsPage() {
   const closeFormDialog = () => {
     setFormOpen(false);
     setFormErrors({});
+    setEditingClientProgramSnapshot(null);
   };
 
   const buildOverviewState = (clientId, overview, baseClient = {}) => {
@@ -1749,6 +1917,7 @@ function ClientsPage() {
     try {
       const detail = await getClientById(row.id);
       setEditingClientId(row.id);
+      setEditingClientProgramSnapshot(createClientProgramDraft(detail));
       setFormData({
         ...defaultClientForm,
         ...detail,
@@ -1893,14 +2062,14 @@ function ClientsPage() {
     const cachedDetail = detailCacheRef.current.get(clientId);
     const hasCachedClient = Boolean(cachedDetail?.client);
     const hasCachedPayments = Array.isArray(cachedDetail?.paymentRows);
-    const previewClient = hasCachedClient
-      ? mergeMembershipData(cachedDetail.client, row)
-      : mergeMembershipData(row, {});
+    const previewBase = hasCachedClient ? mergeDefinedValues(cachedDetail.client, row) : row;
+    const previewClient = mergeMembershipData(previewBase, {});
 
     setPageError("");
     setPaymentsError("");
     setSelectedClient(previewClient);
     setPaymentRows(hasCachedPayments ? cachedDetail.paymentRows : []);
+    updateDetailCache(clientId, { client: previewClient });
     setDetailOpen(true);
     setLoadingClientDetails(!hasCachedClient);
     setLoadingMembershipEligibility(true);
@@ -1989,19 +2158,86 @@ function ClientsPage() {
       return;
     }
     setSubmitting(true);
+    let profileUpdated = false;
     try {
+      const selectedProgram = programs.find(
+        (program) => String(program.id) === String(formData.programId || "")
+      );
+      const normalizedDurationType = String(formData.durationType || "").toUpperCase();
+      const nextProgramDraft = {
+        programId: formData.programId || "",
+        durationType: normalizedDurationType,
+        customDurationDays: normalizedDurationType === "CUSTOM" ? String(customDurationDays) : "",
+      };
+      const hasProgramChange =
+        Boolean(editingClientId) &&
+        (String(nextProgramDraft.programId || "") !==
+          String(editingClientProgramSnapshot?.programId || "") ||
+          String(nextProgramDraft.durationType || "MONTHLY") !==
+            String(editingClientProgramSnapshot?.durationType || "MONTHLY") ||
+          String(nextProgramDraft.customDurationDays || "") !==
+            String(editingClientProgramSnapshot?.customDurationDays || ""));
       const payload = {
         ...formData,
-        durationType: String(formData.durationType || "").toUpperCase(),
+        durationType: normalizedDurationType,
         customDurationDays:
-          String(formData.durationType || "").toUpperCase() === "CUSTOM"
+          normalizedDurationType === "CUSTOM"
             ? customDurationDays
             : undefined,
         age: formData.age ? Number(formData.age) : undefined,
       };
       if (editingClientId) {
-        await updateClient(editingClientId, payload);
-        setSuccessMessage("Client updated successfully.");
+        const {
+          programId: _programId,
+          packageId: _packageId,
+          durationType: _durationType,
+          customDurationDays: _customDurationDays,
+          paymentCycle: _paymentCycle,
+          ...profilePayload
+        } = payload;
+        const result = await updateClient(editingClientId, profilePayload);
+        profileUpdated = true;
+        const cachedClient =
+          detailCacheRef.current.get(editingClientId)?.client ||
+          (selectedClient?.id === editingClientId ? selectedClient : {});
+        const optimisticPatch = {
+          ...profilePayload,
+          age: String(formData.age || "").trim() === "" ? "" : Number(formData.age),
+          address: formData.address || "",
+          emergencyContact: formData.emergencyContact || "",
+          joinDate: formData.joinDate || "",
+          whatsappNumber: formData.whatsappNumber || "",
+          email: formData.email || "",
+          gender: formData.gender || "",
+          notes: formData.notes || "",
+          photo: formData.photo || "",
+          fullName: formData.fullName || "",
+          phoneNumber: formData.phoneNumber || "",
+        };
+        let nextClient = mergeMembershipData(
+          mergeDefinedValues(mergeDefinedValues(cachedClient, optimisticPatch), result || {}),
+          result || {}
+        );
+        if (hasProgramChange) {
+          const programChangeResult = await changeClientProgram(editingClientId, nextProgramDraft);
+          const programClient = programChangeResult?.client || {};
+          nextClient = mergeMembershipData(
+            mergeDefinedValues(mergeDefinedValues(nextClient, programClient), {
+              scheduledProgramChange:
+                programChangeResult?.scheduledProgramChange || nextClient?.scheduledProgramChange || null,
+            }),
+            programClient
+          );
+        }
+        updateDetailCache(editingClientId, { client: nextClient });
+        setSelectedClient((prev) => (prev?.id === editingClientId ? nextClient : prev));
+        setSuccessMessage(
+          hasProgramChange
+            ? selectedProgram?.name
+              ? `Client updated successfully. ${selectedProgram.name} is scheduled for the next billing cycle.`
+              : "Client updated successfully. Program change scheduled for the next billing cycle."
+            : "Client updated successfully."
+        );
       } else {
         await createClient(payload);
         setSuccessMessage("Client added successfully.");
@@ -2009,7 +2245,14 @@ function ClientsPage() {
       closeFormDialog();
       reload();
     } catch (err) {
-      setPageError(normalizeApiError(err, "Unable to save client"));
+      setPageError(
+        normalizeApiError(
+          err,
+          profileUpdated
+            ? "Client details were saved, but the program change could not be scheduled."
+            : "Unable to save client"
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -2107,7 +2350,24 @@ function ClientsPage() {
         id: "programName",
         label: "Program",
         minWidth: 160,
-        render: (_, row) => row.programName || row.program?.name || "-",
+        render: (_, row) => (
+          <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
+            <Typography variant="body2" fontWeight={600} noWrap>
+              {row.programName || row.program?.name || "-"}
+            </Typography>
+            {row.scheduledProgramChange ? (
+              <ProgramChangeInfoChip
+                programName={
+                  row.scheduledProgramChange?.packageName || row.scheduledProgramChange?.programName || "-"
+                }
+                durationType={row.scheduledProgramChange?.durationType}
+                label="Program change pending"
+                iconOnly
+                effectiveFrom={row.scheduledProgramChange?.effectiveFrom}
+              />
+            ) : null}
+          </Stack>
+        ),
       },
       {
         id: "durationType",
@@ -2361,6 +2621,7 @@ function ClientsPage() {
         setErrors={setFormErrors}
         programs={programs}
         isEditing={Boolean(editingClientId)}
+        editingProgramSnapshot={editingClientProgramSnapshot}
         submitting={submitting}
       />
       <ClientDetailsDialog
