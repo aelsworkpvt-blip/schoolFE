@@ -31,7 +31,6 @@ import PageHeader from "../components/common/PageHeader";
 import ResponsiveDialog from "../components/common/ResponsiveDialog";
 import ServerTable from "../components/common/ServerTable";
 import useServerTable from "../hooks/useServerTable";
-import { useAuth } from "../auth/AuthContext";
 import { normalizeApiError } from "../api/helpers";
 import {
   createTrainer,
@@ -77,10 +76,6 @@ const defaultTrainerForm = {
   perSessionRate: "",
   commissionPercent: "",
 };
-
-function resolveGymId(user) {
-  return user?.gymId || user?.gym?.id || user?.tenantId || user?.tenant?.id || "";
-}
 
 function formatLabel(value, fallback = "-") {
   const normalized = String(value || "").trim();
@@ -194,7 +189,7 @@ function mapTrainerToForm(trainer) {
   };
 }
 
-function buildTrainerPayload(form, gymId) {
+function buildTrainerPayload(form) {
   const experienceYears =
     form.experienceYears === "" ? null : Number.isFinite(Number(form.experienceYears)) ? Number(form.experienceYears) : null;
   const fixedAmount =
@@ -213,7 +208,6 @@ function buildTrainerPayload(form, gymId) {
         : null;
 
   return {
-    gymId,
     fullName: form.fullName.trim(),
     phoneNumber: form.phoneNumber.trim(),
     whatsappNumber: form.whatsappNumber.trim(),
@@ -371,8 +365,6 @@ function DetailItem({ label, value, subtleEmpty = false }) {
 
 function TrainersPage() {
   const theme = useTheme();
-  const { user } = useAuth();
-  const gymId = useMemo(() => resolveGymId(user), [user]);
   const photoInputRef = useRef(null);
 
   const [summary, setSummary] = useState({ total: 0, active: 0, inactive: 0 });
@@ -391,15 +383,8 @@ function TrainersPage() {
   const [snackbar, setSnackbar] = useState({ open: false, severity: "success", message: "" });
 
   const fetchTrainers = useCallback(
-    (query) =>
-      getTrainers({
-        ...query,
-        filters: {
-          ...query.filters,
-          gymId,
-        },
-      }),
-    [gymId]
+    (query) => getTrainers(query),
+    []
   );
 
   const {
@@ -420,43 +405,47 @@ function TrainersPage() {
       sortOrder: "desc",
       filters: {
         status: "",
-        gymId: "",
       },
     },
   });
 
-  useEffect(() => {
-    if (gymId) {
-      setFilter("gymId", gymId);
-    }
-  }, [gymId, setFilter]);
-
   const refreshSummary = useCallback(async () => {
-    if (!gymId) {
-      setSummary({ total: 0, active: 0, inactive: 0 });
-      return;
-    }
-
     try {
-      const payload = await getTrainers({
-        page: 0,
-        limit: 1000,
-        search: "",
-        sortBy: "createdAt",
-        sortOrder: "desc",
-        filters: { gymId },
-      });
-      const allRows = payload?.rows || [];
-      const active = allRows.filter((item) => item.status === "ACTIVE").length;
+      const [allPayload, activePayload, inactivePayload] = await Promise.all([
+        getTrainers({
+          page: 0,
+          limit: 1,
+          search: "",
+          sortBy: "createdAt",
+          sortOrder: "desc",
+          filters: { status: "" },
+        }),
+        getTrainers({
+          page: 0,
+          limit: 1,
+          search: "",
+          sortBy: "createdAt",
+          sortOrder: "desc",
+          filters: { status: "ACTIVE" },
+        }),
+        getTrainers({
+          page: 0,
+          limit: 1,
+          search: "",
+          sortBy: "createdAt",
+          sortOrder: "desc",
+          filters: { status: "INACTIVE" },
+        }),
+      ]);
       setSummary({
-        total: allRows.length,
-        active,
-        inactive: allRows.length - active,
+        total: allPayload?.total || 0,
+        active: activePayload?.total || 0,
+        inactive: inactivePayload?.total || 0,
       });
     } catch {
       setSummary({ total: 0, active: 0, inactive: 0 });
     }
-  }, [gymId]);
+  }, []);
 
   useEffect(() => {
     refreshSummary();
@@ -614,14 +603,9 @@ function TrainersPage() {
       return;
     }
 
-    if (!gymId) {
-      showSnackbar("error", "Gym details are missing in this login. Please re-login.");
-      return;
-    }
-
     setFormBusy(true);
     try {
-      const payload = buildTrainerPayload(form, gymId);
+      const payload = buildTrainerPayload(form);
       const savedTrainer =
         formMode === "edit"
           ? await updateTrainer(editingTrainerId, payload)
@@ -839,20 +823,14 @@ function TrainersPage() {
             variant="contained"
             startIcon={<Add />}
             onClick={handleOpenCreate}
-            disabled={!gymId}
           >
             Add Trainer
           </Button>
         }
       />
 
-      {!gymId ? (
-        <Alert severity="warning">Gym details are missing in this login. Please re-login.</Alert>
-      ) : null}
-
       <Alert severity="info">
-        Trainer management is available in the frontend now. Data is currently stored locally in
-        this browser until backend trainer APIs are added.
+        Trainer management is now connected to the backend trainers API.
       </Alert>
 
       <Box

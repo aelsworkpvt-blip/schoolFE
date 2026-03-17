@@ -30,6 +30,12 @@ export const API_ENDPOINTS = {
     create: "/programs",
     update: (id) => `/programs/${id}`,
   },
+  trainers: {
+    list: "/trainers",
+    create: "/trainers",
+    byId: (id) => `/trainers/${id}`,
+    status: (id) => `/trainers/${id}/status`,
+  },
   payments: {
     list: "/payments",
     create: "/payments",

@@ -1,19 +1,7 @@
-const TRAINER_STORAGE_KEY = "gym_admin_trainers_v1";
-
-function safeJsonParse(value, fallback) {
-  try {
-    return JSON.parse(value);
-  } catch {
-    return fallback;
-  }
-}
-
-function createId() {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `trainer_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-}
+import { apiClient } from "../client";
+import { API_ENDPOINTS } from "../endpoints";
+import { extractList, extractPayload, extractTotal } from "../helpers";
+import { buildListParams } from "../query";
 
 function normalizeString(value) {
   return String(value || "").trim();
@@ -30,17 +18,26 @@ function normalizeStringArray(values = []) {
 }
 
 function normalizeNumber(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function compactObject(source) {
+  return Object.fromEntries(
+    Object.entries(source).filter(([, value]) => value !== undefined && value !== null && value !== "")
+  );
+}
+
 function normalizeTrainer(item = {}) {
   return {
-    id: item.id || createId(),
+    id: item.id || "",
     gymId: normalizeString(item.gymId),
     fullName: normalizeString(item.fullName),
     phoneNumber: normalizeString(item.phoneNumber),
-    whatsappNumber: normalizeString(item.whatsappNumber),
+    whatsappNumber: normalizeString(item.whatsappNumber || item.phoneNumber),
     email: normalizeString(item.email),
     gender: normalizeString(item.gender).toUpperCase(),
     photo: normalizeString(item.photo),
@@ -56,141 +53,83 @@ function normalizeTrainer(item = {}) {
     fixedAmount: normalizeNumber(item.fixedAmount),
     perSessionRate: normalizeNumber(item.perSessionRate),
     commissionPercent: normalizeNumber(item.commissionPercent),
-    createdAt: item.createdAt || new Date().toISOString(),
-    updatedAt: item.updatedAt || item.createdAt || new Date().toISOString(),
+    createdAt: item.createdAt || "",
+    updatedAt: item.updatedAt || "",
   };
 }
 
-function readStoredTrainers() {
-  if (typeof localStorage === "undefined") {
-    return [];
-  }
-  const raw = localStorage.getItem(TRAINER_STORAGE_KEY);
-  const parsed = safeJsonParse(raw || "[]", []);
-  return Array.isArray(parsed) ? parsed.map(normalizeTrainer) : [];
-}
-
-function writeStoredTrainers(rows) {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  localStorage.setItem(TRAINER_STORAGE_KEY, JSON.stringify(rows));
-}
-
-function matchSearch(row, search) {
-  const normalizedSearch = normalizeString(search).toLowerCase();
-  if (!normalizedSearch) {
-    return true;
-  }
-  return [
-    row.fullName,
-    row.phoneNumber,
-    row.whatsappNumber,
-    row.email,
-    row.trainerType,
-    ...(row.specializations || []),
-  ]
-    .join(" ")
-    .toLowerCase()
-    .includes(normalizedSearch);
-}
-
-function sortRows(rows, sortBy, sortOrder = "asc") {
-  if (!sortBy) {
-    return rows;
-  }
-
-  const direction = String(sortOrder || "asc").toLowerCase() === "desc" ? -1 : 1;
-  return [...rows].sort((left, right) => {
-    const leftValue = left?.[sortBy];
-    const rightValue = right?.[sortBy];
-
-    if (leftValue === rightValue) {
-      return 0;
-    }
-
-    if (leftValue === undefined || leftValue === null || leftValue === "") {
-      return 1;
-    }
-    if (rightValue === undefined || rightValue === null || rightValue === "") {
-      return -1;
-    }
-
-    if (typeof leftValue === "number" && typeof rightValue === "number") {
-      return (leftValue - rightValue) * direction;
-    }
-
-    return String(leftValue).localeCompare(String(rightValue)) * direction;
+function buildTrainerPayload(payload = {}) {
+  return compactObject({
+    fullName: normalizeString(payload.fullName),
+    phoneNumber: normalizeString(payload.phoneNumber),
+    whatsappNumber: normalizeString(payload.whatsappNumber),
+    email: normalizeString(payload.email),
+    gender: normalizeString(payload.gender).toUpperCase(),
+    photo: normalizeString(payload.photo),
+    trainerType: normalizeString(payload.trainerType).toUpperCase(),
+    specializations: normalizeStringArray(payload.specializations),
+    experienceYears: normalizeNumber(payload.experienceYears),
+    workingDays: normalizeStringArray(payload.workingDays).map((value) => value.toUpperCase()),
+    workingHoursStart: normalizeString(payload.workingHoursStart),
+    workingHoursEnd: normalizeString(payload.workingHoursEnd),
+    status: normalizeString(payload.status).toUpperCase() || "ACTIVE",
+    compensationEnabled: Boolean(payload.compensationEnabled),
+    paymentModel: payload.compensationEnabled
+      ? normalizeString(payload.paymentModel).toUpperCase()
+      : "",
+    fixedAmount:
+      payload.compensationEnabled && String(payload.paymentModel || "").toUpperCase() === "FIXED"
+        ? normalizeNumber(payload.fixedAmount)
+        : null,
+    perSessionRate:
+      payload.compensationEnabled && String(payload.paymentModel || "").toUpperCase() === "PER_SESSION"
+        ? normalizeNumber(payload.perSessionRate)
+        : null,
+    commissionPercent:
+      payload.compensationEnabled && String(payload.paymentModel || "").toUpperCase() === "COMMISSION"
+        ? normalizeNumber(payload.commissionPercent)
+        : null,
   });
 }
 
 export async function getTrainers(query = {}) {
-  const filters = query.filters || {};
-  const rows = sortRows(
-    readStoredTrainers()
-      .filter((row) => (!filters.gymId ? true : row.gymId === filters.gymId))
-      .filter((row) => (!filters.status ? true : row.status === String(filters.status).toUpperCase()))
-      .filter((row) => matchSearch(row, query.search)),
-    query.sortBy || "createdAt",
-    query.sortOrder || "desc"
-  );
-
-  const page = Number(query.page || 0);
-  const limit = Number(query.limit || 10);
-  const start = page * limit;
+  const response = await apiClient.get(API_ENDPOINTS.trainers.list, {
+    params: buildListParams({
+      ...query,
+      filters: {
+        status: query.filters?.status || query.status || "",
+      },
+    }),
+  });
+  const payload = extractPayload(response);
+  const rows = extractList(payload).map(normalizeTrainer);
   return {
-    rows: rows.slice(start, start + limit),
-    total: rows.length,
+    rows,
+    total: extractTotal(payload, rows.length),
   };
 }
 
 export async function getTrainerById(trainerId) {
-  const trainer = readStoredTrainers().find((row) => row.id === trainerId);
-  if (!trainer) {
-    throw new Error("Trainer not found");
-  }
-  return trainer;
+  const response = await apiClient.get(API_ENDPOINTS.trainers.byId(trainerId));
+  return normalizeTrainer(extractPayload(response) || {});
 }
 
 export async function createTrainer(payload = {}) {
-  const current = readStoredTrainers();
-  const now = new Date().toISOString();
-  const nextTrainer = normalizeTrainer({
-    ...payload,
-    id: createId(),
-    createdAt: now,
-    updatedAt: now,
-  });
-  writeStoredTrainers([nextTrainer, ...current]);
-  return nextTrainer;
+  const response = await apiClient.post(API_ENDPOINTS.trainers.create, buildTrainerPayload(payload));
+  return normalizeTrainer(extractPayload(response) || {});
 }
 
 export async function updateTrainer(trainerId, payload = {}) {
-  const current = readStoredTrainers();
-  let updatedTrainer = null;
-  const nextRows = current.map((row) => {
-    if (row.id !== trainerId) {
-      return row;
-    }
-    updatedTrainer = normalizeTrainer({
-      ...row,
-      ...payload,
-      id: row.id,
-      gymId: payload.gymId || row.gymId,
-      createdAt: row.createdAt,
-      updatedAt: new Date().toISOString(),
-    });
-    return updatedTrainer;
-  });
-
-  if (!updatedTrainer) {
-    throw new Error("Trainer not found");
-  }
-
-  writeStoredTrainers(nextRows);
-  return updatedTrainer;
+  const response = await apiClient.put(
+    API_ENDPOINTS.trainers.byId(trainerId),
+    buildTrainerPayload(payload)
+  );
+  return normalizeTrainer(extractPayload(response) || {});
 }
 
 export async function updateTrainerStatus(trainerId, status) {
-  return updateTrainer(trainerId, { status: String(status || "").toUpperCase() });
+  const response = await apiClient.patch(API_ENDPOINTS.trainers.status(trainerId), {
+    status: normalizeString(status).toUpperCase(),
+  });
+  return normalizeTrainer(extractPayload(response) || {});
 }
