@@ -16,6 +16,7 @@ export const API_ENDPOINTS = {
     byId: (id) => `/clients/${id}`,
     overview: (id) => `/clients/${id}/overview`,
     status: (id) => `/clients/${id}/status`,
+    changeProgram: (id) => `/clients/${id}/change-program`,
     membershipStatus: (id) => `/clients/${id}/status`,
     payments: (id) => `/clients/${id}/payments`,
     paymentPreview: (id) => `/clients/${id}/payment-preview`,
