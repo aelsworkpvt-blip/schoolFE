@@ -50,6 +50,9 @@ export const API_ENDPOINTS = {
   },
   gyms: {
     billingPolicy: (id) => `/gyms/${id}/billing-policy`,
+    whatsapp: (id) => `/gyms/${id}/whatsapp`,
+    whatsappCompleteEmbeddedSignup: (id) => `/gyms/${id}/whatsapp/embedded-signup/complete`,
+    whatsappSync: (id) => `/gyms/${id}/whatsapp/sync`,
   },
 };
 

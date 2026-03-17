@@ -335,6 +335,8 @@ export function normalizePayment(item = {}) {
     memberCode: firstDefined(item.memberCode, item.membershipCode, item.client?.membershipCode, item.client?.memberCode) || "",
     amount: firstDefined(item.amount, 0),
     status: normalizedStatus,
+    displayStatus: String(firstDefined(item.displayStatus, "") || "").toUpperCase(),
+    isWaivedOff: Boolean(firstDefined(item.isWaivedOff, false)),
     durationType,
     paymentCycle: durationType === "ANNUAL" ? "YEARLY" : durationType,
     customDurationDays: customDurationDays ?? null,
@@ -349,6 +351,7 @@ export function normalizePayment(item = {}) {
     paymentMethod: item.paymentMethod || "",
     reference: firstDefined(item.reference, item.receiptReference, item.invoiceNumber) || "",
     idempotencyKey: item.idempotencyKey || "",
+    notes: item.notes || "",
   };
 }
 

@@ -9,6 +9,11 @@ const ONBOARDING_ROUTES = {
     label: "Add First Client",
     description: "Add your first client to start attendance and payment tracking.",
   },
+  CONNECT_WHATSAPP: {
+    path: "/gym-profile",
+    label: "Connect WhatsApp",
+    description: "Finish the WhatsApp sender setup for this gym.",
+  },
   COMPLETE: {
     path: "/dashboard",
     label: "Open Dashboard",

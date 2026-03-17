@@ -26,7 +26,7 @@ import { getGymBillingPolicy, updateGymBillingPolicy } from "../api/services/mem
 const OVERDUE_CHARGE_MODES = ["CHARGE_NONE", "CHARGE_PRESENT_ONLY", "CHARGE_ALL"];
 const OVERDUE_CHARGE_MODE_LABELS = {
   CHARGE_NONE: "Do not charge overdue cycles",
-  CHARGE_PRESENT_ONLY: "Charge only overdue cycles with attendance",
+ // CHARGE_PRESENT_ONLY: "Charge only overdue cycles with attendance",
   CHARGE_ALL: "Charge all overdue cycles",
 };
 const DURATION_ROWS = ["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUAL", "CUSTOM"];

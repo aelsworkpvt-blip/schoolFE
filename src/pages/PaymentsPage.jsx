@@ -94,6 +94,10 @@ function getPaymentStatusColor(status) {
   return "warning";
 }
 
+function getPaymentStatusLabel(status) {
+  return String(status || "").toUpperCase() || "-";
+}
+
 function getOverdueDays(dueDate) {
   if (!dueDate) {
     return 0;
@@ -168,7 +172,7 @@ function MarkPaidDialog({ open, row, form, setForm, errors, setErrors, onClose, 
           </Box>
           <Chip
             size="small"
-            label={status}
+            label={getPaymentStatusLabel(status)}
             color={getPaymentStatusColor(status)}
             variant="filled"
           />
@@ -415,7 +419,8 @@ function PaymentsPage() {
   };
 
   const renderPaymentActions = (row, mobile = false) => {
-    const isPaid = isPaidStatus(getDerivedPaymentBucket(row));
+    const status = getDerivedPaymentBucket(row);
+    const isPaid = isPaidStatus(status);
     const loadingKey = `${row.id}:PAY`;
     const isActionLoading = actionLoadingKey === loadingKey;
     const isGlobalLoading = Boolean(actionLoadingKey);
@@ -491,7 +496,7 @@ function PaymentsPage() {
             </Box>
             <Chip
               size="small"
-              label={status}
+              label={getPaymentStatusLabel(status)}
               color={getPaymentStatusColor(status)}
               sx={{ height: 23, "& .MuiChip-label": { px: 1.1, fontSize: "0.64rem" } }}
             />
@@ -581,7 +586,7 @@ function PaymentsPage() {
         return (
         <Chip
           size="small"
-          label={status}
+          label={getPaymentStatusLabel(status)}
           color={getPaymentStatusColor(status)}
         />
         );
@@ -744,7 +749,7 @@ function PaymentsPage() {
                   <MenuItem value="">All</MenuItem>
                   {PAYMENT_STATUSES.map((status) => (
                     <MenuItem key={status} value={status}>
-                      {status}
+                      {getPaymentStatusLabel(status)}
                     </MenuItem>
                   ))}
                 </Select>

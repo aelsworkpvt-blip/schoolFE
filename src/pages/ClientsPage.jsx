@@ -152,6 +152,12 @@ function getPaymentSignalColor(value) {
   return "default";
 }
 
+function getPaymentDisplayStatus(payment = {}) {
+  return String(payment?.status || "")
+    .trim()
+    .toUpperCase();
+}
+
 function formatLabel(value, fallback = "-") {
   const normalized = String(value || "").trim();
   if (!normalized) {
@@ -1269,48 +1275,45 @@ function ClientDetailsDialog({
                 <Typography color="text.secondary">Loading client payments...</Typography>
               ) : paymentRows.length ? (
                 <Stack spacing={1}>
-                  {paymentRows.map((item) => (
-                    <Paper
-                      key={item.id}
-                      variant="outlined"
-                      sx={{
-                        p: 1.5,
-                        borderRadius: 2.5,
-                        backgroundColor:
-                          theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.03)" : "rgba(15, 23, 42, 0.02)",
-                      }}
-                    >
-                      <Grid container spacing={2}>
-                        <Grid item xs={12} sm={6} md={3}>
-                          <DetailField label="Last Paid Date" value={formatDate(item.paidDate || item.paidAt)} emphasis="strong" />
+                  {paymentRows.map((item) => {
+                    const paymentStatus = getPaymentDisplayStatus(item);
+                    return (
+                      <Paper
+                        key={item.id}
+                        variant="outlined"
+                        sx={{
+                          p: 1.5,
+                          borderRadius: 2.5,
+                          backgroundColor:
+                            theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.03)" : "rgba(15, 23, 42, 0.02)",
+                        }}
+                      >
+                        <Grid container spacing={2}>
+                          <Grid item xs={12} sm={6} md={3}>
+                            <DetailField label="Last Paid Date" value={formatDate(item.paidDate || item.paidAt)} emphasis="strong" />
+                          </Grid>
+                          <Grid item xs={12} sm={6} md={3}>
+                            <DetailField label="Amount" value={formatCurrency(item.amount)} />
+                          </Grid>
+                          <Grid item xs={12} sm={6} md={3}>
+                            <DetailField label="Duration" value={item.durationType || item.paymentCycle || ""} />
+                          </Grid>
+                          <Grid item xs={12} sm={6} md={3}>
+                            <DetailField
+                              label="Status"
+                              children={
+                                <Chip
+                                  size="small"
+                                  label={formatLabel(paymentStatus, "-")}
+                                  color={getPaymentSignalColor(paymentStatus)}
+                                />
+                              }
+                            />
+                          </Grid>
                         </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                          <DetailField label="Amount" value={formatCurrency(item.amount)} />
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                          <DetailField label="Duration" value={item.durationType || item.paymentCycle || ""} />
-                        </Grid>
-                        <Grid item xs={12} sm={6} md={3}>
-                          <DetailField
-                            label="Status"
-                            children={
-                              <Chip
-                                size="small"
-                                label={item.status || "-"}
-                                color={
-                                  item.status === "PAID"
-                                    ? "success"
-                                    : item.status === "OVERDUE"
-                                      ? "error"
-                                      : "warning"
-                                }
-                              />
-                            }
-                          />
-                        </Grid>
-                      </Grid>
-                    </Paper>
-                  ))}
+                      </Paper>
+                    );
+                  })}
                 </Stack>
               ) : (
                 <Typography color="text.secondary">No paid payments found for this client.</Typography>
@@ -1670,7 +1673,7 @@ function ClientsPage() {
 
   const buildOverviewState = (clientId, overview, baseClient = {}) => {
     const nextClient = mergeMembershipData(mergeDefinedValues(baseClient, overview), overview);
-    const nextPaymentRows = overview?.latestPaidPayment ? [overview.latestPaidPayment] : [];
+    const nextPaymentRows = overview?.latestPaidPayment ? [normalizePayment(overview.latestPaidPayment)] : [];
     updateDetailCache(clientId, { client: nextClient, paymentRows: nextPaymentRows });
     return { nextClient, nextPaymentRows };
   };
