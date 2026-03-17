@@ -150,6 +150,7 @@ function ReportsPage() {
         <Alert
           onClose={() => setError("")}
           severity="error"
+          
           variant="filled"
           sx={{ width: "100%" }}
         >

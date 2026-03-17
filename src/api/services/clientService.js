@@ -2,7 +2,13 @@ import { apiClient } from "../client";
 import { API_ENDPOINTS } from "../endpoints";
 import { extractList, extractPayload, extractTotal } from "../helpers";
 import { buildListParams } from "../query";
-import { buildClientPayload, normalizeClient, normalizePayment } from "../adapters";
+import {
+  buildClientPayload,
+  buildClientProgramChangePayload,
+  normalizeClient,
+  normalizePayment,
+  normalizeScheduledProgramChange,
+} from "../adapters";
 import { isRetryableValidationError } from "../retry";
 
 export async function getClients(query) {
@@ -71,4 +77,18 @@ export async function updateClient(clientId, payload) {
 export async function updateClientStatus(clientId, status) {
   const response = await apiClient.patch(API_ENDPOINTS.clients.status(clientId), { status });
   return extractPayload(response);
+}
+
+export async function changeClientProgram(clientId, payload) {
+  const response = await apiClient.post(
+    API_ENDPOINTS.clients.changeProgram(clientId),
+    buildClientProgramChangePayload(payload)
+  );
+  const data = extractPayload(response) || {};
+
+  return {
+    client: data.client ? normalizeClient(data.client) : null,
+    scheduledProgramChange: normalizeScheduledProgramChange(data.scheduledProgramChange),
+    nextBillingSnapshot: normalizeScheduledProgramChange(data.nextBillingSnapshot),
+  };
 }

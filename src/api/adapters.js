@@ -244,6 +244,43 @@ export function normalizeClient(item = {}) {
     emergencyContact: item.emergencyContact || "",
     notes: item.notes || "",
     photo: firstDefined(item.photo, item.photoUrl) || "",
+    scheduledProgramChange: item.scheduledProgramChange
+      ? normalizeScheduledProgramChange(item.scheduledProgramChange)
+      : null,
+  };
+}
+
+export function normalizeScheduledProgramChange(item = {}) {
+  if (!item || typeof item !== "object") {
+    return null;
+  }
+
+  const durationType = normalizeDurationType(
+    firstDefined(item.durationType, item.paymentCycle),
+    "MONTHLY"
+  );
+
+  return {
+    mode: firstDefined(item.mode, "") || "",
+    status: firstDefined(item.status, "") || "",
+    packageId: firstDefined(item.packageId, item.programId) || "",
+    programId: firstDefined(item.programId, item.packageId) || "",
+    packageName: firstDefined(item.packageName, item.programName) || "",
+    programName: firstDefined(item.programName, item.packageName) || "",
+    durationType,
+    paymentDate: firstDefined(item.paymentDate, item.nextPaymentDate, item.dueDate) || "",
+    nextPaymentDate: firstDefined(item.nextPaymentDate, item.paymentDate, item.dueDate) || "",
+    dueDate: firstDefined(item.dueDate, item.nextPaymentDate, item.paymentDate) || "",
+    effectiveFrom:
+      firstDefined(item.effectiveFrom, item.nextPaymentDate, item.paymentDate, item.dueDate) || "",
+    amount: firstDefined(item.amount, item.fee, 0),
+    cycleDays: firstDefined(item.cycleDays, null),
+    gracePeriodDays: Number(firstDefined(item.gracePeriodDays, 0) || 0),
+    requestedAt: firstDefined(item.requestedAt, item.createdAt) || "",
+    customDurationDays:
+      durationType === "CUSTOM"
+        ? toPositiveIntOrUndefined(firstDefined(item.customDurationDays, item.cycleDays)) ?? null
+        : null,
   };
 }
 
@@ -451,6 +488,24 @@ export function buildClientPayload(form = {}, mode = "legacy") {
     phone: form.phoneNumber,
     packageId: resolvedProgramId,
     programId: resolvedProgramId,
+  });
+}
+
+export function buildClientProgramChangePayload(form = {}) {
+  const resolvedProgramId = firstDefined(form.programId, form.packageId);
+  const resolvedDurationType = normalizeDurationType(
+    firstDefined(form.durationType, form.paymentCycle),
+    "MONTHLY"
+  );
+  const resolvedCustomDurationDays = toPositiveIntOrUndefined(form.customDurationDays);
+
+  return compactObject({
+    programId: resolvedProgramId,
+    packageId: resolvedProgramId,
+    durationType: resolvedDurationType,
+    ...(resolvedDurationType === "CUSTOM"
+      ? { customDurationDays: resolvedCustomDurationDays }
+      : {}),
   });
 }
 
