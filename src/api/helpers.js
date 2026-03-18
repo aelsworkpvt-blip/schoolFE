@@ -24,7 +24,19 @@ export function extractList(payload) {
   if (Array.isArray(payload)) {
     return payload;
   }
-  const candidateKeys = ["items", "records", "rows", "clients", "programs", "payments", "attendance", "reminders"];
+  const candidateKeys = [
+    "items",
+    "records",
+    "rows",
+    "clients",
+    "programs",
+    "payments",
+    "attendance",
+    "reminders",
+    "admins",
+    "users",
+    "staff",
+  ];
   for (const key of candidateKeys) {
     const value = getNested(payload, key);
     if (Array.isArray(value)) {
@@ -52,4 +64,3 @@ export function extractTotal(payload, fallbackLength = 0) {
   }
   return fallbackLength;
 }
-

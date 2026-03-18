@@ -27,12 +27,15 @@ import {
   Group,
   FitnessCenter,
   LightMode,
+  ManageAccounts,
+  PersonSearch,
   Payments,
   QrCodeScanner,
   Assessment,
   NotificationsActive,
   Business,
   Settings,
+  SportsGymnastics,
   Logout as LogoutIcon,
   Menu as MenuIcon,
   KeyboardArrowDown,
@@ -106,18 +109,44 @@ function AdminLayout() {
 
   const navItems = useMemo(
     () => [
-      { label: "Dashboard", to: "/dashboard", icon: <Dashboard /> },
-      { label: "Gym Profile", to: "/gym-profile", icon: <Business /> },
-      { label: "Clients", to: "/clients", icon: <Group /> },
-      { label: "Programs", to: "/programs", icon: <FitnessCenter /> },
-      { label: "Payments", to: "/payments", icon: <Payments /> },
-      { label: "Attendance", to: "/attendance", icon: <QrCodeScanner /> },
-      { label: "Reports", to: "/reports", icon: <Assessment /> },
-      { label: "Reminders", to: "/reminders", icon: <NotificationsActive /> },
-      { label: "Billing Policy", to: "/billing-policy", icon: <Settings /> },
+      { label: "", items: [{ label: "Dashboard", to: "/dashboard", icon: <Dashboard /> }] },
+      {
+        label: "Sales",
+        items: [
+          { label: "Leads", to: "/leads", icon: <PersonSearch /> },
+          { label: "Reminders", to: "/reminders", icon: <NotificationsActive /> },
+        ],
+      },
+      {
+        label: "Members",
+        items: [
+          { label: "Clients", to: "/clients", icon: <Group /> },
+          { label: "Attendance", to: "/attendance", icon: <QrCodeScanner /> },
+          { label: "Payments", to: "/payments", icon: <Payments /> },
+        ],
+      },
+      {
+        label: "Operations",
+        items: [
+          { label: "Programs", to: "/programs", icon: <FitnessCenter /> },
+          { label: "Trainers", to: "/trainers", icon: <SportsGymnastics /> },
+          { label: "Admins", to: "/admins", icon: <ManageAccounts /> },
+        ],
+      },
+      { label: "", items: [{ label: "Reports", to: "/reports", icon: <Assessment /> }] },
+      {
+        label: "Settings",
+        items: [
+          { label: "Gym Profile", to: "/gym-profile", icon: <Business /> },
+          { label: "Billing Policy", to: "/billing-policy", icon: <Settings /> },
+        ],
+      },
     ],
     []
   );
+
+  const isNavItemActive = (targetPath) =>
+    location.pathname === targetPath || location.pathname.startsWith(`${targetPath}/`);
 
   const drawer = (
     <Box
@@ -153,43 +182,65 @@ function AdminLayout() {
         </Box>
       </Toolbar>
       <List sx={{ px: 1.2, py: 1 }}>
-        {navItems.map((item) => {
-          const active = location.pathname.startsWith(item.to);
-          return (
-            <ListItemButton
-              key={item.to}
-              component={NavLink}
-              to={item.to}
-              selected={active}
-              sx={{
-                mb: 0.5,
-                borderRadius: 0,
-                color: "rgba(255,255,255,0.9)",
-                "& .MuiListItemIcon-root": {
-                  color: "inherit",
-                  minWidth: 34,
-                },
-                "& .MuiListItemText-primary": {
-                  fontSize: "0.92rem",
-                  fontWeight: active ? 700 : 500,
-                },
-                "&.Mui-selected": {
-                  backgroundColor: isDark ? theme.palette.primary.main : "rgba(255,255,255,0.2)",
-                  color: "#ffffff",
-                },
-                "&.Mui-selected:hover, &:hover": {
-                  backgroundColor: isDark
-                    ? "rgba(155,140,255,0.82)"
-                    : "rgba(255,255,255,0.2)",
-                },
-              }}
-              onClick={() => setMobileOpen(false)}
-            >
-              <ListItemIcon>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.label} />
-            </ListItemButton>
-          );
-        })}
+        {navItems.map((section, sectionIndex) => (
+          <Box key={`${section.label || "standalone"}-${sectionIndex}`} sx={{ mb: sectionIndex === navItems.length - 1 ? 0 : 1.1 }}>
+            {section.label ? (
+              <Typography
+                variant="caption"
+                sx={{
+                  display: "block",
+                  px: 1.7,
+                  pb: 0.55,
+                  pt: 0.5,
+                  color: "rgba(248,248,255,0.56)",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.08em",
+                  fontWeight: 700,
+                }}
+              >
+                {section.label}
+              </Typography>
+            ) : null}
+            {section.items.map((item) => {
+              const active = isNavItemActive(item.to);
+              return (
+                <ListItemButton
+                  key={item.to}
+                  component={NavLink}
+                  to={item.to}
+                  selected={active}
+                  sx={{
+                    mb: 0.35,
+                    borderRadius: 0,
+                    color: "rgba(255,255,255,0.9)",
+                    pl: section.label ? 2.1 : 1.3,
+                    "& .MuiListItemIcon-root": {
+                      color: "inherit",
+                      minWidth: 34,
+                    },
+                    "& .MuiListItemText-primary": {
+                      fontSize: "0.92rem",
+                      fontWeight: active ? 700 : 500,
+                    },
+                    "&.Mui-selected": {
+                      backgroundColor: isDark ? theme.palette.primary.main : "rgba(255,255,255,0.2)",
+                      color: "#ffffff",
+                    },
+                    "&.Mui-selected:hover, &:hover": {
+                      backgroundColor: isDark
+                        ? "rgba(155,140,255,0.82)"
+                        : "rgba(255,255,255,0.2)",
+                    },
+                  }}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <ListItemIcon>{item.icon}</ListItemIcon>
+                  <ListItemText primary={item.label} />
+                </ListItemButton>
+              );
+            })}
+          </Box>
+        ))}
       </List>
     </Box>
   );

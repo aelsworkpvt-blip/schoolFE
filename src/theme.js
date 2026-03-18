@@ -61,6 +61,30 @@ export function createAppTheme(mode = "light") {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
+          "*": {
+            scrollbarWidth: "thin",
+            scrollbarColor: isDark
+              ? "rgba(151, 163, 189, 0.42) rgba(255, 255, 255, 0.05)"
+              : "rgba(122, 102, 255, 0.28) rgba(122, 102, 255, 0.08)",
+          },
+          "*::-webkit-scrollbar": {
+            width: 10,
+            height: 10,
+          },
+          "*::-webkit-scrollbar-track": {
+            backgroundColor: isDark ? "rgba(255, 255, 255, 0.05)" : "rgba(122, 102, 255, 0.08)",
+            borderRadius: 999,
+          },
+          "*::-webkit-scrollbar-thumb": {
+            backgroundColor: isDark ? "rgba(151, 163, 189, 0.42)" : "rgba(122, 102, 255, 0.28)",
+            borderRadius: 999,
+            border: isDark
+              ? "2px solid rgba(29, 39, 56, 0.92)"
+              : "2px solid rgba(244, 246, 255, 0.98)",
+          },
+          "*::-webkit-scrollbar-thumb:hover": {
+            backgroundColor: isDark ? "rgba(192, 202, 229, 0.52)" : "rgba(122, 102, 255, 0.42)",
+          },
           body: {
             minHeight: "100vh",
             background: isDark

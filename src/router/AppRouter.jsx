@@ -19,6 +19,9 @@ import ReportsPage from "../pages/ReportsPage";
 import RemindersPage from "../pages/RemindersPage";
 import BillingPolicyPage from "../pages/BillingPolicyPage";
 import GymProfilePage from "../pages/GymProfilePage";
+import ModulePlaceholderPage from "../pages/ModulePlaceholderPage";
+import TrainersPage from "../pages/TrainersPage";
+import AdminsPage from "../pages/AdminsPage";
 import NotFoundPage from "../pages/NotFoundPage";
 
 function AuthHomeRedirect() {
@@ -51,6 +54,15 @@ function AppRouter() {
       >
         <Route path="/" element={<AuthHomeRedirect />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route
+          path="/leads"
+          element={
+            <ModulePlaceholderPage
+              title="Leads"
+              subtitle="Track potential member enquiries and follow-ups from the sales pipeline."
+            />
+          }
+        />
         <Route path="/clients" element={<ClientsPage />} />
         <Route path="/programs" element={<ProgramsPage />} />
         <Route path="/payments" element={<PaymentsPage />} />
@@ -61,6 +73,8 @@ function AppRouter() {
         </Route>
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/reminders" element={<RemindersPage />} />
+        <Route path="/trainers" element={<TrainersPage />} />
+        <Route path="/admins" element={<AdminsPage />} />
         <Route path="/gym-profile" element={<GymProfilePage />} />
         <Route path="/billing-policy" element={<BillingPolicyPage />} />
       </Route>
