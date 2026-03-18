@@ -35,6 +35,7 @@ function normalizeTrainer(item = {}) {
   return {
     id: item.id || "",
     gymId: normalizeString(item.gymId),
+    trainerCode: normalizeString(item.trainerCode),
     fullName: normalizeString(item.fullName),
     phoneNumber: normalizeString(item.phoneNumber),
     whatsappNumber: normalizeString(item.whatsappNumber || item.phoneNumber),
@@ -98,6 +99,7 @@ export async function getTrainers(query = {}) {
       ...query,
       filters: {
         status: query.filters?.status || query.status || "",
+        trainerType: query.filters?.trainerType || query.trainerType || "",
       },
     }),
   });

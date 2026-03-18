@@ -9,22 +9,29 @@ import {
   DialogContent,
   DialogTitle,
   Drawer,
+  FormControl,
   FormControlLabel,
+  FormHelperText,
+  Grid,
+  IconButton,
+  InputLabel,
   MenuItem,
   Paper,
+  Select,
   Snackbar,
   Stack,
   Switch,
   TextField,
   Typography,
+  useMediaQuery,
   useTheme,
 } from "@mui/material";
 import {
   Add,
   CheckCircleOutline,
-  Close,
   Edit,
   PersonOff,
+  RemoveRedEye,
   UploadFile,
 } from "@mui/icons-material";
 import PageHeader from "../components/common/PageHeader";
@@ -39,7 +46,7 @@ import {
   updateTrainer,
   updateTrainerStatus,
 } from "../api/services/trainerService";
-import { formatCurrency } from "../utils/format";
+import { formatCurrency, formatDate } from "../utils/format";
 
 const GENDER_OPTIONS = ["MALE", "FEMALE", "OTHER"];
 const TRAINER_TYPE_OPTIONS = ["PERSONAL", "FLOOR", "GROUP", "SPECIALIST", "FREELANCE"];
@@ -55,33 +62,36 @@ const WORKING_DAY_OPTIONS = [
 ];
 const PAYMENT_MODEL_OPTIONS = ["FIXED", "PER_SESSION", "COMMISSION"];
 
-const defaultTrainerForm = {
-  fullName: "",
-  phoneNumber: "",
-  whatsappNumber: "",
-  email: "",
-  gender: "",
-  photo: "",
-  trainerType: "PERSONAL",
-  specializationDraft: "",
-  specializations: [],
-  experienceYears: "",
-  workingDays: [],
-  workingHoursStart: "",
-  workingHoursEnd: "",
-  status: "ACTIVE",
-  compensationEnabled: false,
-  paymentModel: "FIXED",
-  fixedAmount: "",
-  perSessionRate: "",
-  commissionPercent: "",
-};
+function createDefaultTrainerForm() {
+  return {
+    fullName: "",
+    phoneNumber: "",
+    whatsappNumber: "",
+    email: "",
+    gender: "",
+    photo: "",
+    trainerType: "PERSONAL",
+    specializationDraft: "",
+    specializations: [],
+    experienceYears: "",
+    workingDays: [],
+    workingHoursStart: "",
+    workingHoursEnd: "",
+    status: "ACTIVE",
+    compensationEnabled: false,
+    paymentModel: "FIXED",
+    fixedAmount: "",
+    perSessionRate: "",
+    commissionPercent: "",
+  };
+}
 
 function formatLabel(value, fallback = "-") {
   const normalized = String(value || "").trim();
   if (!normalized) {
     return fallback;
   }
+
   return normalized
     .toLowerCase()
     .replace(/_/g, " ")
@@ -101,6 +111,7 @@ function formatWorkingDays(values) {
   if (!days.length) {
     return "-";
   }
+
   return days
     .map((value) => WORKING_DAY_OPTIONS.find((item) => item.value === value)?.label || value)
     .join(", ");
@@ -121,8 +132,10 @@ function getTrainerInitials(value) {
   if (!name) {
     return "T";
   }
-  const parts = name.split(/\s+/).filter(Boolean);
-  return parts
+
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() || "")
     .join("");
@@ -153,6 +166,131 @@ function resolvePaymentMetricValue(trainer) {
     return trainer.commissionPercent != null ? `${trainer.commissionPercent}%` : "-";
   }
   return trainer.fixedAmount != null ? formatCurrency(trainer.fixedAmount) : "-";
+}
+
+function isEmptyDetailValue(value) {
+  return value === undefined || value === null || value === "";
+}
+
+function DetailField({ label, value, children, emphasis = "default", preserveWhitespace = false }) {
+  const resolvedValue = isEmptyDetailValue(value) ? "-" : value;
+  const isEmpty = !children && resolvedValue === "-";
+  const color =
+    emphasis === "critical" && !isEmpty
+      ? "error.main"
+      : isEmpty
+        ? "text.disabled"
+        : "text.primary";
+
+  return (
+    <Stack spacing={0.45} sx={{ minWidth: 0 }}>
+      <Typography
+        variant="caption"
+        sx={{
+          color: "text.secondary",
+          fontWeight: 700,
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+        }}
+      >
+        {label}
+      </Typography>
+      {children || (
+        <Typography
+          variant={emphasis === "strong" || emphasis === "critical" ? "subtitle1" : "body1"}
+          fontWeight={emphasis === "strong" || emphasis === "critical" ? 700 : 500}
+          color={color}
+          sx={{
+            wordBreak: "break-word",
+            whiteSpace: preserveWhitespace ? "pre-wrap" : "normal",
+          }}
+        >
+          {resolvedValue}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
+function DetailSection({ title, description, children, sx = {} }) {
+  return (
+    <Paper
+      variant="outlined"
+      sx={{
+        p: { xs: 2, md: 2.5 },
+        borderRadius: 3,
+        height: "100%",
+        backgroundColor: "background.paper",
+        ...sx,
+      }}
+    >
+      <Stack spacing={2}>
+        <Box>
+          <Typography variant="subtitle1" fontWeight={700}>
+            {title}
+          </Typography>
+          {description ? (
+            <Typography variant="body2" color="text.secondary">
+              {description}
+            </Typography>
+          ) : null}
+        </Box>
+        {children}
+      </Stack>
+    </Paper>
+  );
+}
+
+function SummaryMetric({ label, value, tone = "default" }) {
+  const theme = useTheme();
+  const toneStyles =
+    tone === "critical"
+      ? {
+          backgroundColor:
+            theme.palette.mode === "dark" ? "rgba(244, 67, 54, 0.16)" : "rgba(244, 67, 54, 0.08)",
+          valueColor: "error.main",
+        }
+      : tone === "accent"
+        ? {
+            backgroundColor:
+              theme.palette.mode === "dark" ? "rgba(25, 118, 210, 0.18)" : "rgba(25, 118, 210, 0.08)",
+            valueColor: "primary.main",
+          }
+        : {
+            backgroundColor:
+              theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "rgba(15, 23, 42, 0.03)",
+            valueColor: "text.primary",
+          };
+
+  return (
+    <Box
+      sx={{
+        p: 1.5,
+        borderRadius: 2.5,
+        border: "1px solid",
+        borderColor: "divider",
+        backgroundColor: toneStyles.backgroundColor,
+        height: "100%",
+      }}
+    >
+      <Stack spacing={0.5}>
+        <Typography
+          variant="caption"
+          sx={{
+            color: "text.secondary",
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+          }}
+        >
+          {label}
+        </Typography>
+        <Typography variant="subtitle1" fontWeight={700} color={toneStyles.valueColor} sx={{ wordBreak: "break-word" }}>
+          {isEmptyDetailValue(value) ? "-" : value}
+        </Typography>
+      </Stack>
+    </Box>
+  );
 }
 
 function mapTrainerToForm(trainer) {
@@ -191,7 +329,11 @@ function mapTrainerToForm(trainer) {
 
 function buildTrainerPayload(form) {
   const experienceYears =
-    form.experienceYears === "" ? null : Number.isFinite(Number(form.experienceYears)) ? Number(form.experienceYears) : null;
+    form.experienceYears === ""
+      ? null
+      : Number.isFinite(Number(form.experienceYears))
+        ? Number(form.experienceYears)
+        : null;
   const fixedAmount =
     form.fixedAmount === "" ? null : Number.isFinite(Number(form.fixedAmount)) ? Number(form.fixedAmount) : null;
   const perSessionRate =
@@ -285,94 +427,716 @@ function validateTrainerForm(form) {
   return errors;
 }
 
-function SummaryCard({ label, value, tone = "default" }) {
-  const toneStyles = {
-    default: {
-      background:
-        "linear-gradient(180deg, rgba(91,122,255,0.08) 0%, rgba(91,122,255,0.02) 100%)",
-      borderColor: "divider",
-    },
-    success: {
-      background:
-        "linear-gradient(180deg, rgba(25,118,210,0.12) 0%, rgba(46,125,50,0.04) 100%)",
-      borderColor: "rgba(46,125,50,0.25)",
-    },
-    muted: {
-      background: "linear-gradient(180deg, rgba(148,163,184,0.1) 0%, rgba(148,163,184,0.03) 100%)",
-      borderColor: "rgba(148,163,184,0.2)",
-    },
+function TrainerFormDialog({
+  open,
+  onClose,
+  onSubmit,
+  form,
+  setForm,
+  errors,
+  setErrors,
+  isEditing,
+  submitting,
+  photoInputRef,
+  onPhotoFileChange,
+  onAddSpecialization,
+  onRemoveSpecialization,
+  onSpecializationKeyDown,
+}) {
+  const updateField = (name, value) => {
+    setForm((prev) => ({ ...prev, [name]: value }));
+    setErrors((prev) => {
+      if (!prev[name]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
   };
-  const style = toneStyles[tone] || toneStyles.default;
+
+  const paymentMetricField =
+    form.paymentModel === "PER_SESSION"
+      ? {
+          name: "perSessionRate",
+          label: "Per Session Rate",
+          helperText: errors.perSessionRate || "",
+          value: form.perSessionRate,
+        }
+      : form.paymentModel === "COMMISSION"
+        ? {
+            name: "commissionPercent",
+            label: "Commission Percent",
+            helperText: errors.commissionPercent || "",
+            value: form.commissionPercent,
+          }
+        : {
+            name: "fixedAmount",
+            label: "Fixed Amount",
+            helperText: errors.fixedAmount || "",
+            value: form.fixedAmount,
+          };
 
   return (
-    <Paper
-      variant="outlined"
-      sx={{
-        p: 2.25,
-        borderRadius: 3,
-        background: style.background,
-        borderColor: style.borderColor,
+    <ResponsiveDialog open={open} onClose={submitting ? undefined : onClose} fullWidth maxWidth="md">
+      <DialogTitle>{isEditing ? "Edit Trainer" : "Add Trainer"}</DialogTitle>
+      <DialogContent dividers>
+        <Grid container spacing={2} mt={0}>
+          <Grid item xs={12}>
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                spacing={2}
+                alignItems={{ xs: "flex-start", sm: "center" }}
+              >
+                <Avatar
+                  src={form.photo || undefined}
+                  sx={{
+                    width: 72,
+                    height: 72,
+                    bgcolor: "primary.main",
+                    color: "primary.contrastText",
+                    fontWeight: 700,
+                    fontSize: "1.25rem",
+                  }}
+                >
+                  {getTrainerInitials(form.fullName)}
+                </Avatar>
+                <Stack spacing={0.6} sx={{ flexGrow: 1, minWidth: 0 }}>
+                  <Typography variant="subtitle1" fontWeight={700}>
+                    Profile Photo
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Keep the trainer profile consistent with the client detail cards.
+                  </Typography>
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1} useFlexGap>
+                    <Button variant="outlined" startIcon={<UploadFile />} onClick={() => photoInputRef.current?.click()}>
+                      Upload Photo
+                    </Button>
+                    {form.photo ? (
+                      <Button variant="text" color="inherit" onClick={() => updateField("photo", "")}>
+                        Remove Photo
+                      </Button>
+                    ) : null}
+                  </Stack>
+                </Stack>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={onPhotoFileChange}
+                />
+              </Stack>
+            </Paper>
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <TextField
+              label="Full Name"
+              value={form.fullName}
+              onChange={(event) => updateField("fullName", event.target.value)}
+              fullWidth
+              required
+              error={Boolean(errors.fullName)}
+              helperText={errors.fullName || ""}
+            />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <TextField
+              label="Phone Number"
+              value={form.phoneNumber}
+              onChange={(event) => updateField("phoneNumber", event.target.value)}
+              fullWidth
+              required
+              error={Boolean(errors.phoneNumber)}
+              helperText={errors.phoneNumber || ""}
+            />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <TextField
+              label="WhatsApp Number"
+              value={form.whatsappNumber}
+              onChange={(event) => updateField("whatsappNumber", event.target.value)}
+              fullWidth
+            />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <TextField
+              label="Email"
+              value={form.email}
+              onChange={(event) => updateField("email", event.target.value)}
+              fullWidth
+              error={Boolean(errors.email)}
+              helperText={errors.email || ""}
+            />
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <FormControl fullWidth>
+              <InputLabel>Gender</InputLabel>
+              <Select
+                label="Gender"
+                value={form.gender}
+                onChange={(event) => updateField("gender", event.target.value)}
+              >
+                <MenuItem value="">Select gender</MenuItem>
+                {GENDER_OPTIONS.map((option) => (
+                  <MenuItem key={option} value={option}>
+                    {formatLabel(option)}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <FormControl fullWidth>
+              <InputLabel>Trainer Type</InputLabel>
+              <Select
+                label="Trainer Type"
+                value={form.trainerType}
+                onChange={(event) => updateField("trainerType", event.target.value)}
+              >
+                {TRAINER_TYPE_OPTIONS.map((option) => (
+                  <MenuItem key={option} value={option}>
+                    {formatLabel(option)}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <FormControl fullWidth>
+              <InputLabel>Status</InputLabel>
+              <Select
+                label="Status"
+                value={form.status}
+                onChange={(event) => updateField("status", event.target.value)}
+              >
+                {TRAINER_STATUS_OPTIONS.map((option) => (
+                  <MenuItem key={option} value={option}>
+                    {formatLabel(option)}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <TextField
+              label="Experience (years)"
+              type="number"
+              value={form.experienceYears}
+              onChange={(event) => updateField("experienceYears", event.target.value)}
+              fullWidth
+              inputProps={{ min: 0 }}
+              error={Boolean(errors.experienceYears)}
+              helperText={errors.experienceYears || ""}
+            />
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <FormControl fullWidth>
+              <InputLabel>Working Days</InputLabel>
+              <Select
+                multiple
+                label="Working Days"
+                value={form.workingDays}
+                onChange={(event) =>
+                  updateField(
+                    "workingDays",
+                    typeof event.target.value === "string" ? event.target.value.split(",") : event.target.value
+                  )
+                }
+                renderValue={(selected) => formatWorkingDays(selected)}
+              >
+                {WORKING_DAY_OPTIONS.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <TextField
+              label="Working Hours Start"
+              type="time"
+              value={form.workingHoursStart}
+              onChange={(event) => updateField("workingHoursStart", event.target.value)}
+              fullWidth
+              InputLabelProps={{ shrink: true }}
+              error={Boolean(errors.workingHoursStart)}
+              helperText={errors.workingHoursStart || ""}
+            />
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <TextField
+              label="Working Hours End"
+              type="time"
+              value={form.workingHoursEnd}
+              onChange={(event) => updateField("workingHoursEnd", event.target.value)}
+              fullWidth
+              InputLabelProps={{ shrink: true }}
+              error={Boolean(errors.workingHoursEnd)}
+              helperText={errors.workingHoursEnd || ""}
+            />
+          </Grid>
+          <Grid item xs={12} md={8}>
+            <TextField
+              label="Specializations"
+              placeholder="Type a specialization and press Enter"
+              value={form.specializationDraft}
+              onChange={(event) => updateField("specializationDraft", event.target.value)}
+              onKeyDown={onSpecializationKeyDown}
+              fullWidth
+            />
+          </Grid>
+          <Grid item xs={12} md={4}>
+            <Button variant="outlined" fullWidth sx={{ height: "100%" }} onClick={onAddSpecialization}>
+              Add Specialization
+            </Button>
+          </Grid>
+          <Grid item xs={12}>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {form.specializations.length ? (
+                form.specializations.map((item) => (
+                  <Chip key={item} label={item} onDelete={() => onRemoveSpecialization(item)} />
+                ))
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  No specializations added yet.
+                </Typography>
+              )}
+            </Stack>
+          </Grid>
+
+          <Grid item xs={12}>
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Stack spacing={2}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={form.compensationEnabled}
+                      onChange={(event) => updateField("compensationEnabled", event.target.checked)}
+                    />
+                  }
+                  label="Enable compensation tracking"
+                />
+
+                {form.compensationEnabled ? (
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} md={6}>
+                      <FormControl fullWidth error={Boolean(errors.paymentModel)}>
+                        <InputLabel>Payment Model</InputLabel>
+                        <Select
+                          label="Payment Model"
+                          value={form.paymentModel}
+                          onChange={(event) => updateField("paymentModel", event.target.value)}
+                        >
+                          {PAYMENT_MODEL_OPTIONS.map((option) => (
+                            <MenuItem key={option} value={option}>
+                              {formatLabel(option)}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                        {errors.paymentModel ? <FormHelperText>{errors.paymentModel}</FormHelperText> : null}
+                      </FormControl>
+                    </Grid>
+                    <Grid item xs={12} md={6}>
+                      <TextField
+                        label={paymentMetricField.label}
+                        type="number"
+                        value={paymentMetricField.value}
+                        onChange={(event) => updateField(paymentMetricField.name, event.target.value)}
+                        fullWidth
+                        inputProps={
+                          paymentMetricField.name === "commissionPercent" ? { min: 0, max: 100 } : { min: 0 }
+                        }
+                        error={Boolean(errors[paymentMetricField.name])}
+                        helperText={paymentMetricField.helperText}
+                      />
+                    </Grid>
+                  </Grid>
+                ) : (
+                  <Alert severity="info">Compensation tracking is disabled for this trainer.</Alert>
+                )}
+              </Stack>
+            </Paper>
+          </Grid>
+        </Grid>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={submitting}>
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={onSubmit} disabled={submitting}>
+          {submitting ? "Saving..." : isEditing ? "Update Trainer" : "Create Trainer"}
+        </Button>
+      </DialogActions>
+    </ResponsiveDialog>
+  );
+}
+
+function TrainerDetailsDrawer({
+  open,
+  onClose,
+  trainer,
+  loading,
+  error,
+  onEdit,
+  onToggleStatus,
+  actionBusy,
+}) {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isActive = String(trainer?.status || "").toUpperCase() === "ACTIVE";
+  const specializations = Array.isArray(trainer?.specializations) ? trainer.specializations : [];
+  const drawerScrollbarSx =
+    theme.palette.mode === "dark"
+      ? {
+          scrollbarWidth: "thin",
+          scrollbarColor: "rgba(151, 163, 189, 0.42) rgba(255, 255, 255, 0.05)",
+          "&::-webkit-scrollbar": {
+            width: 10,
+            height: 10,
+          },
+          "&::-webkit-scrollbar-track": {
+            backgroundColor: "rgba(255, 255, 255, 0.05)",
+            borderRadius: 999,
+          },
+          "&::-webkit-scrollbar-thumb": {
+            backgroundColor: "rgba(151, 163, 189, 0.42)",
+            borderRadius: 999,
+            border: "2px solid rgba(29, 39, 56, 0.92)",
+          },
+          "&::-webkit-scrollbar-thumb:hover": {
+            backgroundColor: "rgba(192, 202, 229, 0.52)",
+          },
+        }
+      : {
+          scrollbarWidth: "thin",
+          scrollbarColor: "rgba(122, 102, 255, 0.28) rgba(122, 102, 255, 0.08)",
+          "&::-webkit-scrollbar": {
+            width: 10,
+            height: 10,
+          },
+          "&::-webkit-scrollbar-track": {
+            backgroundColor: "rgba(122, 102, 255, 0.08)",
+            borderRadius: 999,
+          },
+          "&::-webkit-scrollbar-thumb": {
+            backgroundColor: "rgba(122, 102, 255, 0.28)",
+            borderRadius: 999,
+            border: "2px solid rgba(244, 246, 255, 0.98)",
+          },
+          "&::-webkit-scrollbar-thumb:hover": {
+            backgroundColor: "rgba(122, 102, 255, 0.42)",
+          },
+        };
+
+  return (
+    <Drawer
+      anchor="right"
+      open={open}
+      onClose={onClose}
+      PaperProps={{
+        sx: {
+          width: { xs: "100%", md: 1320 },
+          maxWidth: "100vw",
+          display: "flex",
+          flexDirection: "column",
+          height: "100%",
+          overflow: "hidden",
+        },
       }}
     >
-      <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: 0.6, fontWeight: 700 }}>
-        {label}
-      </Typography>
-      <Typography variant="h5" fontWeight={800} sx={{ mt: 0.8 }}>
-        {value}
-      </Typography>
-    </Paper>
-  );
-}
-
-function SectionCard({ title, subtitle, children }) {
-  return (
-    <Paper sx={{ p: 3, borderRadius: 4 }}>
-      <Stack spacing={0.5} sx={{ mb: 2.5 }}>
-        <Typography variant="h6" fontWeight={700}>
-          {title}
-        </Typography>
-        {subtitle ? (
-          <Typography variant="body2" color="text.secondary">
-            {subtitle}
-          </Typography>
-        ) : null}
-      </Stack>
-      {children}
-    </Paper>
-  );
-}
-
-function DetailItem({ label, value, subtleEmpty = false }) {
-  const empty = value === null || value === undefined || String(value).trim() === "";
-  return (
-    <Box>
-      <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: 0.8, fontWeight: 700 }}>
-        {label}
-      </Typography>
-      <Typography
+      <DialogTitle sx={{ pb: 1 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
+          <Stack spacing={0.25}>
+            <Typography variant="h6" fontWeight={700}>
+              Trainer Details
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Profile, availability, and compensation setup.
+            </Typography>
+          </Stack>
+          <Stack direction="row" spacing={1}>
+            {trainer ? (
+              <Button variant="outlined" startIcon={<Edit />} onClick={() => onEdit(trainer)}>
+                Edit
+              </Button>
+            ) : null}
+            <Button onClick={onClose}>Close</Button>
+          </Stack>
+        </Stack>
+      </DialogTitle>
+      <DialogContent
+        dividers
         sx={{
-          mt: 0.7,
-          fontSize: "1.05rem",
-          fontWeight: 700,
-          color: empty && subtleEmpty ? "text.secondary" : "text.primary",
+          ...drawerScrollbarSx,
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          overflowY: { xs: "auto", md: "hidden" },
+          pb: isMobile ? 10 : 3,
+          minHeight: 0,
         }}
       >
-        {empty ? "-" : value}
-      </Typography>
-    </Box>
+        {!trainer && !loading && !error ? (
+          <Typography color="text.secondary">No details available.</Typography>
+        ) : loading ? (
+          <Typography color="text.secondary">Loading trainer details...</Typography>
+        ) : error ? (
+          <Alert severity="error">{error}</Alert>
+        ) : (
+          <Stack spacing={2.5} sx={{ flex: { md: 1 }, minHeight: 0 }}>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", md: "320px minmax(0, 1fr)" },
+                gap: 3,
+                alignItems: "start",
+                height: { xs: "auto", md: "100%" },
+                minHeight: { xs: "auto", md: 0 },
+                flex: { md: 1 },
+                overflow: { xs: "visible", md: "hidden" },
+              }}
+            >
+              <Stack
+                spacing={2}
+                sx={{
+                  minWidth: 0,
+                  position: { md: "sticky" },
+                  top: { md: 0 },
+                  alignSelf: "start",
+                }}
+              >
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: { xs: 2, md: 2.5 },
+                    borderRadius: 4,
+                    background:
+                      theme.palette.mode === "dark"
+                        ? "linear-gradient(140deg, rgba(25, 118, 210, 0.18), rgba(21, 101, 192, 0.1) 42%, rgba(18, 18, 18, 0.96))"
+                        : "linear-gradient(140deg, rgba(25, 118, 210, 0.08), rgba(46, 125, 50, 0.05) 44%, rgba(255, 255, 255, 0.98))",
+                  }}
+                >
+                  <Stack spacing={2.5}>
+                    <Stack spacing={2}>
+                      <Stack direction="row" spacing={1.5} alignItems="center">
+                        <Avatar
+                          src={trainer.photo || undefined}
+                          sx={{
+                            width: { xs: 56, md: 64 },
+                            height: { xs: 56, md: 64 },
+                            bgcolor: "primary.main",
+                            color: "primary.contrastText",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {getTrainerInitials(trainer.fullName)}
+                        </Avatar>
+                        <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+                          <Typography variant={isMobile ? "h5" : "h4"} fontWeight={800}>
+                            {trainer.fullName || "-"}
+                          </Typography>
+                          <Typography variant="body2" color="primary.main" fontWeight={700}>
+                            {trainer.trainerCode || "-"}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            {trainer.phoneNumber || trainer.email || "-"}
+                          </Typography>
+                          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                            <Chip
+                              size="small"
+                              label={formatLabel(trainer.status)}
+                              color={getTrainerStatusColor(trainer.status)}
+                            />
+                            <Chip size="small" variant="outlined" label={formatLabel(trainer.trainerType)} />
+                          </Stack>
+                        </Stack>
+                      </Stack>
+                    </Stack>
+
+                    <Grid container spacing={1.5}>
+                      <Grid item xs={12} sm={6} md={12}>
+                        <SummaryMetric label="Experience" value={formatExperience(trainer.experienceYears)} tone="accent" />
+                      </Grid>
+                      <Grid item xs={12} sm={6} md={12}>
+                        <SummaryMetric
+                          label="Working Days"
+                          value={Array.isArray(trainer.workingDays) ? trainer.workingDays.length : 0}
+                        />
+                      </Grid>
+                      <Grid item xs={12} sm={6} md={12}>
+                        <SummaryMetric
+                          label="Working Hours"
+                          value={formatTimeRange(trainer.workingHoursStart, trainer.workingHoursEnd)}
+                        />
+                      </Grid>
+                      <Grid item xs={12} sm={6} md={12}>
+                        <SummaryMetric
+                          label="Payment Model"
+                          value={trainer.compensationEnabled ? formatLabel(trainer.paymentModel) : "Disabled"}
+                          tone={trainer.compensationEnabled ? "default" : "critical"}
+                        />
+                      </Grid>
+                    </Grid>
+                  </Stack>
+                </Paper>
+
+                <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.25 }, borderRadius: 3 }}>
+                  <Stack spacing={1.5}>
+                    <Button
+                      variant={isActive ? "outlined" : "contained"}
+                      color={isActive ? "error" : "success"}
+                      startIcon={isActive ? <PersonOff /> : <CheckCircleOutline />}
+                      disabled={actionBusy}
+                      onClick={() => onToggleStatus(trainer)}
+                    >
+                      {actionBusy ? "Updating..." : isActive ? "Deactivate Trainer" : "Activate Trainer"}
+                    </Button>
+                    <Button variant="outlined" startIcon={<Edit />} onClick={() => onEdit(trainer)}>
+                      Edit Trainer
+                    </Button>
+                  </Stack>
+                </Paper>
+              </Stack>
+
+              <Stack
+                spacing={2}
+                sx={{
+                  ...drawerScrollbarSx,
+                  minWidth: 0,
+                  minHeight: { xs: "auto", md: 0 },
+                  height: { xs: "auto", md: "100%" },
+                  overflowY: { xs: "visible", md: "auto" },
+                  overflowX: "hidden",
+                  scrollbarGutter: { md: "stable" },
+                  pb: { xs: 2, md: 10 },
+                  pr: { xs: 0, md: 2 },
+                }}
+              >
+                <Grid container spacing={2} sx={{ m: 0, width: "100%" }}>
+                  <Grid item xs={12}>
+                    <DetailSection title="Work Info" description="Role, schedule, and coaching focus.">
+                      <Grid container spacing={2}>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField label="Trainer Type" value={formatLabel(trainer.trainerType)} />
+                        </Grid>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField label="Experience" value={formatExperience(trainer.experienceYears)} />
+                        </Grid>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField label="Working Days" value={formatWorkingDays(trainer.workingDays)} />
+                        </Grid>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField
+                            label="Working Hours"
+                            value={formatTimeRange(trainer.workingHoursStart, trainer.workingHoursEnd)}
+                          />
+                        </Grid>
+                        <Grid item xs={12}>
+                          <DetailField label="Specializations">
+                            {specializations.length ? (
+                              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                                {specializations.map((item) => (
+                                  <Chip key={item} label={item} variant="outlined" size="small" />
+                                ))}
+                              </Stack>
+                            ) : (
+                              <Typography variant="body1" color="text.disabled">
+                                -
+                              </Typography>
+                            )}
+                          </DetailField>
+                        </Grid>
+                      </Grid>
+                    </DetailSection>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <DetailSection title="Contact / Personal Info" description="Reachability and trainer profile details.">
+                      <Grid container spacing={2}>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="Trainer Code" value={trainer.trainerCode} />
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="Phone" value={trainer.phoneNumber} />
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="WhatsApp Number" value={trainer.whatsappNumber} />
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="Email" value={trainer.email} />
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <DetailField label="Gender" value={formatLabel(trainer.gender, "-")} />
+                        </Grid>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField
+                            label="Status"
+                            children={
+                              <Chip
+                                size="small"
+                                label={formatLabel(trainer.status)}
+                                color={getTrainerStatusColor(trainer.status)}
+                              />
+                            }
+                          />
+                        </Grid>
+                      </Grid>
+                    </DetailSection>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <DetailSection title="Compensation" description="Conditional payout information.">
+                      <Grid container spacing={2}>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField label="Tracking" value={trainer.compensationEnabled ? "Enabled" : "Disabled"} />
+                        </Grid>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField
+                            label="Payment Model"
+                            value={trainer.compensationEnabled ? formatLabel(trainer.paymentModel) : "-"}
+                          />
+                        </Grid>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField
+                            label={trainer.compensationEnabled ? resolvePaymentMetricLabel(trainer.paymentModel) : "Payment Metric"}
+                            value={resolvePaymentMetricValue(trainer)}
+                            emphasis={trainer.compensationEnabled ? "strong" : "default"}
+                          />
+                        </Grid>
+                      </Grid>
+                    </DetailSection>
+                  </Grid>
+                  <Grid item xs={12}>
+                    <DetailSection title="System Info" description="Record timestamps from the backend.">
+                      <Grid container spacing={2}>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField label="Created At" value={formatDate(trainer.createdAt)} />
+                        </Grid>
+                        <Grid item xs={12} sm={6}>
+                          <DetailField label="Updated At" value={formatDate(trainer.updatedAt)} />
+                        </Grid>
+                      </Grid>
+                    </DetailSection>
+                  </Grid>
+                </Grid>
+              </Stack>
+            </Box>
+          </Stack>
+        )}
+      </DialogContent>
+    </Drawer>
   );
 }
 
 function TrainersPage() {
   const theme = useTheme();
   const photoInputRef = useRef(null);
-
-  const [summary, setSummary] = useState({ total: 0, active: 0, inactive: 0 });
-  const [summaryReloadTick, setSummaryReloadTick] = useState(0);
+  const [searchInput, setSearchInput] = useState("");
   const [formOpen, setFormOpen] = useState(false);
-  const [formMode, setFormMode] = useState("create");
   const [editingTrainerId, setEditingTrainerId] = useState("");
-  const [form, setForm] = useState(defaultTrainerForm);
+  const [form, setForm] = useState(createDefaultTrainerForm);
   const [formErrors, setFormErrors] = useState({});
   const [formBusy, setFormBusy] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -381,11 +1145,6 @@ function TrainersPage() {
   const [detailTrainer, setDetailTrainer] = useState(null);
   const [rowActionBusyId, setRowActionBusyId] = useState("");
   const [snackbar, setSnackbar] = useState({ open: false, severity: "success", message: "" });
-
-  const fetchTrainers = useCallback(
-    (query) => getTrainers(query),
-    []
-  );
 
   const {
     query,
@@ -399,57 +1158,21 @@ function TrainersPage() {
     setFilter,
     toggleSort,
     reload,
-  } = useServerTable(fetchTrainers, {
+  } = useServerTable(getTrainers, {
     initialQuery: {
       sortBy: "createdAt",
       sortOrder: "desc",
       filters: {
         status: "",
+        trainerType: "",
       },
     },
   });
 
-  const refreshSummary = useCallback(async () => {
-    try {
-      const [allPayload, activePayload, inactivePayload] = await Promise.all([
-        getTrainers({
-          page: 0,
-          limit: 1,
-          search: "",
-          sortBy: "createdAt",
-          sortOrder: "desc",
-          filters: { status: "" },
-        }),
-        getTrainers({
-          page: 0,
-          limit: 1,
-          search: "",
-          sortBy: "createdAt",
-          sortOrder: "desc",
-          filters: { status: "ACTIVE" },
-        }),
-        getTrainers({
-          page: 0,
-          limit: 1,
-          search: "",
-          sortBy: "createdAt",
-          sortOrder: "desc",
-          filters: { status: "INACTIVE" },
-        }),
-      ]);
-      setSummary({
-        total: allPayload?.total || 0,
-        active: activePayload?.total || 0,
-        inactive: inactivePayload?.total || 0,
-      });
-    } catch {
-      setSummary({ total: 0, active: 0, inactive: 0 });
-    }
-  }, []);
-
   useEffect(() => {
-    refreshSummary();
-  }, [refreshSummary, summaryReloadTick]);
+    const timeout = setTimeout(() => setSearch(searchInput), 400);
+    return () => clearTimeout(timeout);
+  }, [searchInput, setSearch]);
 
   const showSnackbar = useCallback((severity, message) => {
     setSnackbar({
@@ -459,20 +1182,32 @@ function TrainersPage() {
     });
   }, []);
 
-  const refreshListState = useCallback(() => {
-    reload();
-    setSummaryReloadTick((prev) => prev + 1);
-  }, [reload]);
-
   const resetFormState = useCallback(() => {
-    setForm(defaultTrainerForm);
+    setForm(createDefaultTrainerForm());
     setFormErrors({});
     setEditingTrainerId("");
-    setFormMode("create");
+  }, []);
+
+  const loadTrainer = useCallback(async (trainerId) => {
+    return await getTrainerById(trainerId);
   }, []);
 
   const handleCloseSnackbar = () => {
     setSnackbar((prev) => ({ ...prev, open: false }));
+  };
+
+  const handleCloseForm = () => {
+    if (formBusy) {
+      return;
+    }
+    setFormOpen(false);
+    resetFormState();
+  };
+
+  const handleCloseDetail = () => {
+    setDetailOpen(false);
+    setDetailTrainer(null);
+    setDetailError("");
   };
 
   const handleOpenCreate = () => {
@@ -480,17 +1215,11 @@ function TrainersPage() {
     setFormOpen(true);
   };
 
-  const loadTrainer = useCallback(async (trainerId) => {
-    const payload = await getTrainerById(trainerId);
-    return payload;
-  }, []);
-
   const handleOpenEdit = useCallback(
     async (trainerId) => {
       try {
         setFormBusy(true);
         const trainer = await loadTrainer(trainerId);
-        setFormMode("edit");
         setEditingTrainerId(trainer.id);
         setForm(mapTrainerToForm(trainer));
         setFormErrors({});
@@ -502,6 +1231,14 @@ function TrainersPage() {
       }
     },
     [loadTrainer, showSnackbar]
+  );
+
+  const handleEditFromDetail = useCallback(
+    async (trainer) => {
+      handleCloseDetail();
+      await handleOpenEdit(trainer.id);
+    },
+    [handleOpenEdit]
   );
 
   const handleOpenDetail = useCallback(
@@ -522,38 +1259,12 @@ function TrainersPage() {
     [loadTrainer]
   );
 
-  const handleCloseForm = () => {
-    if (formBusy) {
-      return;
-    }
-    setFormOpen(false);
-    resetFormState();
-  };
-
-  const handleCloseDetail = () => {
-    setDetailOpen(false);
-    setDetailTrainer(null);
-    setDetailError("");
-  };
-
-  const handleFieldChange = (name, value) => {
-    setForm((prev) => ({ ...prev, [name]: value }));
-    setFormErrors((prev) => {
-      if (!prev[name]) {
-        return prev;
-      }
-      return {
-        ...prev,
-        [name]: "",
-      };
-    });
-  };
-
   const handleAddSpecialization = useCallback(() => {
     const value = String(form.specializationDraft || "").trim();
     if (!value) {
       return;
     }
+
     setForm((prev) => ({
       ...prev,
       specializations: Array.from(new Set([...prev.specializations, value])),
@@ -561,12 +1272,12 @@ function TrainersPage() {
     }));
   }, [form.specializationDraft]);
 
-  const handleRemoveSpecialization = (target) => {
+  const handleRemoveSpecialization = useCallback((target) => {
     setForm((prev) => ({
       ...prev,
       specializations: prev.specializations.filter((item) => item !== target),
     }));
-  };
+  }, []);
 
   const handleSpecializationKeyDown = (event) => {
     if (event.key === "Enter" || event.key === ",") {
@@ -588,7 +1299,8 @@ function TrainersPage() {
         reader.onerror = () => reject(new Error("Unable to read selected image"));
         reader.readAsDataURL(file);
       });
-      handleFieldChange("photo", dataUrl);
+
+      setForm((prev) => ({ ...prev, photo: dataUrl }));
     } catch (err) {
       showSnackbar("error", normalizeApiError(err, "Unable to load profile photo"));
     } finally {
@@ -606,22 +1318,22 @@ function TrainersPage() {
     setFormBusy(true);
     try {
       const payload = buildTrainerPayload(form);
-      const savedTrainer =
-        formMode === "edit"
-          ? await updateTrainer(editingTrainerId, payload)
-          : await createTrainer(payload);
+      const savedTrainer = editingTrainerId
+        ? await updateTrainer(editingTrainerId, payload)
+        : await createTrainer(payload);
 
       if (detailTrainer?.id === savedTrainer.id) {
         setDetailTrainer(savedTrainer);
       }
+
       setFormOpen(false);
       resetFormState();
-      refreshListState();
-      showSnackbar("success", `Trainer ${formMode === "edit" ? "updated" : "created"} successfully.`);
+      reload();
+      showSnackbar("success", `Trainer ${editingTrainerId ? "updated" : "created"} successfully.`);
     } catch (err) {
       showSnackbar(
         "error",
-        normalizeApiError(err, `Unable to ${formMode === "edit" ? "update" : "create"} trainer`)
+        normalizeApiError(err, `Unable to ${editingTrainerId ? "update" : "create"} trainer`)
       );
     } finally {
       setFormBusy(false);
@@ -632,13 +1344,14 @@ function TrainersPage() {
     async (trainer) => {
       const currentStatus = String(trainer?.status || "").toUpperCase();
       const nextStatus = currentStatus === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+
       setRowActionBusyId(trainer.id);
       try {
         const updatedTrainer = await updateTrainerStatus(trainer.id, nextStatus);
         if (detailTrainer?.id === trainer.id) {
           setDetailTrainer(updatedTrainer);
         }
-        refreshListState();
+        reload();
         showSnackbar(
           "success",
           `Trainer ${nextStatus === "ACTIVE" ? "activated" : "deactivated"} successfully.`
@@ -649,7 +1362,7 @@ function TrainersPage() {
         setRowActionBusyId("");
       }
     },
-    [detailTrainer?.id, refreshListState, showSnackbar]
+    [detailTrainer?.id, reload, showSnackbar]
   );
 
   const columns = useMemo(
@@ -658,13 +1371,32 @@ function TrainersPage() {
         id: "fullName",
         label: "Trainer",
         sortable: true,
-        minWidth: 240,
+        minWidth: 260,
         render: (_, row) => (
-          <Stack spacing={0.35}>
-            <Typography fontWeight={700}>{row.fullName || "-"}</Typography>
-            <Typography variant="body2" color="text.secondary">
-              {row.phoneNumber || "-"}
-            </Typography>
+          <Stack direction="row" spacing={1.25} alignItems="center">
+            <Avatar
+              src={row.photo || undefined}
+              sx={{
+                width: 36,
+                height: 36,
+                bgcolor: "primary.main",
+                color: "primary.contrastText",
+                fontWeight: 700,
+              }}
+            >
+              {getTrainerInitials(row.fullName)}
+            </Avatar>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography fontWeight={700} noWrap>
+                {row.fullName || "-"}
+              </Typography>
+              <Typography variant="body2" color="primary.main" noWrap>
+                {row.trainerCode || "-"}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" noWrap>
+                {row.phoneNumber || row.email || "-"}
+              </Typography>
+            </Box>
           </Stack>
         ),
       },
@@ -672,43 +1404,36 @@ function TrainersPage() {
         id: "trainerType",
         label: "Trainer Type",
         sortable: true,
-        render: (value) => formatLabel(value),
-      },
-      {
-        id: "specializations",
-        label: "Specialization",
-        minWidth: 220,
-        render: (value) => {
-          const items = Array.isArray(value) ? value : [];
-          if (!items.length) {
-            return "-";
-          }
-          return (
-            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-              {items.slice(0, 2).map((item) => (
-                <Chip key={item} label={item} size="small" variant="outlined" />
-              ))}
-              {items.length > 2 ? <Chip label={`+${items.length - 2}`} size="small" /> : null}
-            </Stack>
-          );
-        },
+        minWidth: 150,
+        render: (value) => (
+          <Chip size="small" label={formatLabel(value)} variant="outlined" />
+        ),
       },
       {
         id: "experienceYears",
         label: "Experience",
         sortable: true,
+        minWidth: 120,
         render: (value) => formatExperience(value),
       },
       {
-        id: "workingDays",
-        label: "Working Days",
-        minWidth: 180,
-        render: (value) => formatWorkingDays(value),
+        id: "availability",
+        label: "Availability",
+        minWidth: 220,
+        render: (_, row) => (
+          <Stack spacing={0.35}>
+            <Typography variant="body2">{formatWorkingDays(row.workingDays)}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {formatTimeRange(row.workingHoursStart, row.workingHoursEnd)}
+            </Typography>
+          </Stack>
+        ),
       },
       {
         id: "status",
         label: "Status",
         sortable: true,
+        minWidth: 120,
         render: (value) => (
           <Chip label={formatLabel(value)} size="small" color={getTrainerStatusColor(value)} />
         ),
@@ -716,764 +1441,231 @@ function TrainersPage() {
       {
         id: "actions",
         label: "Actions",
-        minWidth: 250,
+        minWidth: 120,
         render: (_, row) => (
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Button size="small" variant="outlined" onClick={() => handleOpenDetail(row.id)}>
-              View
-            </Button>
-            <Button size="small" variant="outlined" onClick={() => handleOpenEdit(row.id)}>
-              Edit
-            </Button>
-            <Button
-              size="small"
-              variant={row.status === "ACTIVE" ? "outlined" : "contained"}
-              color={row.status === "ACTIVE" ? "error" : "success"}
-              disabled={rowActionBusyId === row.id}
-              onClick={() => handleToggleStatus(row)}
-            >
-              {row.status === "ACTIVE" ? "Deactivate" : "Activate"}
-            </Button>
+          <Stack direction="row" spacing={0.5}>
+            <IconButton size="small" onClick={() => handleOpenDetail(row.id)} title="View trainer">
+              <RemoveRedEye fontSize="small" />
+            </IconButton>
+            <IconButton size="small" onClick={() => handleOpenEdit(row.id)} title="Edit trainer">
+              <Edit fontSize="small" />
+            </IconButton>
           </Stack>
         ),
       },
     ],
-    [handleOpenDetail, handleOpenEdit, handleToggleStatus, rowActionBusyId]
+    [handleOpenDetail, handleOpenEdit]
   );
 
-  const renderMobileCard = useCallback(
+  const renderMobileTrainerCard = useCallback(
     (row) => (
       <Paper
+        variant="outlined"
+        onClick={() => handleOpenDetail(row.id)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            handleOpenDetail(row.id);
+          }
+        }}
         sx={{
-          p: 2,
-          borderRadius: 3,
-          backgroundColor:
-            theme.palette.mode === "dark" ? "rgba(31,43,62,0.95)" : theme.palette.background.paper,
-          border: `1px solid ${theme.palette.divider}`,
+          px: 1.35,
+          py: 1.1,
+          cursor: "pointer",
+          transition:
+            "transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease, background-color 220ms ease",
+          "&:hover": {
+            transform: "translateY(-2px)",
+            boxShadow:
+              theme.palette.mode === "dark"
+                ? "0 12px 22px rgba(4, 8, 18, 0.45)"
+                : "0 16px 26px rgba(65, 58, 126, 0.14)",
+            borderColor:
+              theme.palette.mode === "dark" ? "rgba(167,179,205,0.2)" : "rgba(122,102,255,0.44)",
+            backgroundColor: theme.palette.mode === "dark" ? "rgba(20,26,38,0.9)" : "#ffffff",
+          },
+          "&:active": {
+            transform: "translateY(0px)",
+          },
         }}
       >
-        <Stack spacing={1.5}>
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <Avatar
-              src={row.photo || undefined}
-              sx={{
-                width: 52,
-                height: 52,
-                bgcolor: theme.palette.primary.main,
-                color: theme.palette.primary.contrastText,
-                fontWeight: 700,
-              }}
-            >
-              {getTrainerInitials(row.fullName)}
-            </Avatar>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography fontWeight={700} noWrap>
+        <Stack direction="row" spacing={1.1} alignItems="center">
+          <Avatar
+            src={row.photo || undefined}
+            sx={{
+              width: 34,
+              height: 34,
+              bgcolor: row.status === "ACTIVE" ? "primary.light" : "grey.500",
+              color: "#fff",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+            }}
+          >
+            {getTrainerInitials(row.fullName)}
+          </Avatar>
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+              <Typography
+                variant="subtitle1"
+                fontWeight={700}
+                noWrap
+                sx={{ maxWidth: "100%", lineHeight: 1.15 }}
+              >
                 {row.fullName || "-"}
               </Typography>
-              <Typography variant="body2" color="text.secondary" noWrap>
+              <Chip
+                size="small"
+                label={formatLabel(row.status)}
+                color={getTrainerStatusColor(row.status)}
+                variant="filled"
+                sx={{ height: 23, "& .MuiChip-label": { px: 1.1, fontSize: "0.64rem" } }}
+              />
+            </Stack>
+            <Typography variant="caption" color="text.secondary" noWrap>
+              {`${row.trainerCode || "-"} | ${formatLabel(row.trainerType)}`}
+            </Typography>
+            <Stack direction="row" spacing={1} alignItems="center" mt={0.45} flexWrap="wrap">
+              <Typography variant="caption" color="text.secondary">
                 {row.phoneNumber || "-"}
               </Typography>
-              <Typography variant="body2" color="text.secondary" noWrap>
-                {formatLabel(row.trainerType)} • {formatExperience(row.experienceYears)}
+              <Typography variant="caption" color="text.secondary">
+                {formatExperience(row.experienceYears)}
               </Typography>
-            </Box>
-            <Chip label={formatLabel(row.status)} size="small" color={getTrainerStatusColor(row.status)} />
-          </Stack>
-
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Chip size="small" variant="outlined" label={formatWorkingDays(row.workingDays)} />
-            {Array.isArray(row.specializations) && row.specializations.length ? (
-              <Chip size="small" variant="outlined" label={row.specializations[0]} />
-            ) : null}
-          </Stack>
-
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Button size="small" variant="outlined" onClick={() => handleOpenDetail(row.id)}>
-              View
-            </Button>
-            <Button size="small" variant="outlined" onClick={() => handleOpenEdit(row.id)}>
-              Edit
-            </Button>
-            <Button
-              size="small"
-              variant={row.status === "ACTIVE" ? "outlined" : "contained"}
-              color={row.status === "ACTIVE" ? "error" : "success"}
-              disabled={rowActionBusyId === row.id}
-              onClick={() => handleToggleStatus(row)}
-            >
-              {row.status === "ACTIVE" ? "Deactivate" : "Activate"}
-            </Button>
-          </Stack>
+              <Typography variant="caption" color="text.secondary">
+                {formatLabel(row.trainerType)}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {formatTimeRange(row.workingHoursStart, row.workingHoursEnd)}
+              </Typography>
+            </Stack>
+          </Box>
         </Stack>
       </Paper>
     ),
-    [handleOpenDetail, handleOpenEdit, handleToggleStatus, rowActionBusyId, theme]
+    [handleOpenDetail, theme.palette.mode]
   );
 
-  const detailPrimaryActionLabel =
-    detailTrainer?.status === "ACTIVE" ? "Deactivate Trainer" : "Activate Trainer";
-
   return (
-    <Stack spacing={2.5}>
+    <>
       <PageHeader
         title="Trainers"
-        subtitle="Create trainer profiles, manage schedules, and keep activation status under control."
+        subtitle="Manage trainer profiles, availability, and payout setup."
         actions={
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={handleOpenCreate}
-          >
+          <Button variant="contained" startIcon={<Add />} onClick={handleOpenCreate}>
             Add Trainer
           </Button>
         }
       />
 
-      <Alert severity="info">
-        Trainer management is now connected to the backend trainers API.
-      </Alert>
+      <Stack spacing={2}>
+        {error ? <Alert severity="error">{error}</Alert> : null}
 
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 1fr))" },
-          gap: 2,
-        }}
-      >
-        <SummaryCard label="Total Trainers" value={summary.total} />
-        <SummaryCard label="Active Trainers" value={summary.active} tone="success" />
-        <SummaryCard label="Inactive Trainers" value={summary.inactive} tone="muted" />
-      </Box>
+        <Paper sx={{ p: 2 }}>
+          <Grid container spacing={2}>
+            <Grid item xs={12} md={5}>
+              <TextField
+                fullWidth
+                label="Search by code, name, phone, email"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+              />
+            </Grid>
+            <Grid item xs={12} md={3}>
+              <FormControl fullWidth>
+                <InputLabel>Status</InputLabel>
+                <Select
+                  value={query.filters.status || ""}
+                  label="Status"
+                  onChange={(event) => setFilter("status", event.target.value)}
+                >
+                  <MenuItem value="">All</MenuItem>
+                  {TRAINER_STATUS_OPTIONS.map((status) => (
+                    <MenuItem key={status} value={status}>
+                      {formatLabel(status)}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Grid>
+            <Grid item xs={12} md={4}>
+              <FormControl fullWidth>
+                <InputLabel>Trainer Type</InputLabel>
+                <Select
+                  value={query.filters.trainerType || ""}
+                  label="Trainer Type"
+                  onChange={(event) => setFilter("trainerType", event.target.value)}
+                >
+                  <MenuItem value="">All</MenuItem>
+                  {TRAINER_TYPE_OPTIONS.map((type) => (
+                    <MenuItem key={type} value={type}>
+                      {formatLabel(type)}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Grid>
+          </Grid>
+        </Paper>
 
-      <Paper sx={{ p: 2.25, borderRadius: 4 }}>
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-          <TextField
-            fullWidth
-            placeholder="Search by trainer name, phone, email, or specialization"
-            value={query.search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <TextField
-            select
-            label="Status"
-            value={query.filters.status || ""}
-            onChange={(event) => setFilter("status", event.target.value)}
-            sx={{ minWidth: { md: 220 } }}
-          >
-            <MenuItem value="">All statuses</MenuItem>
-            {TRAINER_STATUS_OPTIONS.map((status) => (
-              <MenuItem key={status} value={status}>
-                {formatLabel(status)}
-              </MenuItem>
-            ))}
-          </TextField>
-        </Stack>
-      </Paper>
+        <ServerTable
+          columns={columns}
+          rows={rows}
+          loading={loading}
+          page={query.page}
+          rowsPerPage={query.limit}
+          total={total}
+          sortBy={query.sortBy}
+          sortOrder={query.sortOrder}
+          onPageChange={setPage}
+          onRowsPerPageChange={setLimit}
+          onSortChange={toggleSort}
+          emptyMessage="No trainers found."
+          mobileCardRenderer={renderMobileTrainerCard}
+        />
+      </Stack>
 
-      {error ? <Alert severity="error">{error}</Alert> : null}
-
-      <ServerTable
-        columns={columns}
-        rows={rows}
-        loading={loading}
-        page={query.page}
-        rowsPerPage={query.limit}
-        total={total}
-        sortBy={query.sortBy}
-        sortOrder={query.sortOrder}
-        onPageChange={setPage}
-        onRowsPerPageChange={setLimit}
-        onSortChange={toggleSort}
-        emptyMessage="No trainers found"
-        mobileCardRenderer={renderMobileCard}
-      />
-
-      <ResponsiveDialog
+      <TrainerFormDialog
         open={formOpen}
         onClose={handleCloseForm}
-        fullWidth
-        maxWidth="md"
-        PaperProps={{
-          sx: {
-            borderRadius: { xs: 0, sm: 4 },
-          },
-        }}
-      >
-        <DialogTitle>{formMode === "edit" ? "Edit Trainer" : "Create Trainer"}</DialogTitle>
-        <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
-          <Stack spacing={3}>
-            <SectionCard
-              title="Basic Info"
-              subtitle="Keep the trainer identity and contact details clean and complete."
-            >
-              <Stack spacing={2.5}>
-                <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={2}
-                  alignItems={{ xs: "stretch", sm: "center" }}
-                >
-                  <Avatar
-                    src={form.photo || undefined}
-                    sx={{
-                      width: 88,
-                      height: 88,
-                      bgcolor: theme.palette.primary.main,
-                      color: theme.palette.primary.contrastText,
-                      fontWeight: 700,
-                      fontSize: "1.6rem",
-                    }}
-                  >
-                    {getTrainerInitials(form.fullName)}
-                  </Avatar>
-                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} flexWrap="wrap" useFlexGap>
-                    <Button
-                      variant="outlined"
-                      startIcon={<UploadFile />}
-                      onClick={() => photoInputRef.current?.click()}
-                    >
-                      Upload Photo
-                    </Button>
-                    {form.photo ? (
-                      <Button variant="text" color="inherit" onClick={() => handleFieldChange("photo", "")}>
-                        Remove Photo
-                      </Button>
-                    ) : null}
-                  </Stack>
-                  <input
-                    ref={photoInputRef}
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={handlePhotoFileChange}
-                  />
-                </Stack>
+        onSubmit={handleSubmit}
+        form={form}
+        setForm={setForm}
+        errors={formErrors}
+        setErrors={setFormErrors}
+        isEditing={Boolean(editingTrainerId)}
+        submitting={formBusy}
+        photoInputRef={photoInputRef}
+        onPhotoFileChange={handlePhotoFileChange}
+        onAddSpecialization={handleAddSpecialization}
+        onRemoveSpecialization={handleRemoveSpecialization}
+        onSpecializationKeyDown={handleSpecializationKeyDown}
+      />
 
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-                    gap: 2,
-                  }}
-                >
-                  <TextField
-                    label="Full Name"
-                    value={form.fullName}
-                    onChange={(event) => handleFieldChange("fullName", event.target.value)}
-                    error={Boolean(formErrors.fullName)}
-                    helperText={formErrors.fullName}
-                    required
-                    fullWidth
-                  />
-                  <TextField
-                    label="Phone Number"
-                    value={form.phoneNumber}
-                    onChange={(event) => handleFieldChange("phoneNumber", event.target.value)}
-                    error={Boolean(formErrors.phoneNumber)}
-                    helperText={formErrors.phoneNumber}
-                    required
-                    fullWidth
-                  />
-                  <TextField
-                    label="WhatsApp Number"
-                    value={form.whatsappNumber}
-                    onChange={(event) => handleFieldChange("whatsappNumber", event.target.value)}
-                    fullWidth
-                  />
-                  <TextField
-                    label="Email"
-                    value={form.email}
-                    onChange={(event) => handleFieldChange("email", event.target.value)}
-                    error={Boolean(formErrors.email)}
-                    helperText={formErrors.email}
-                    fullWidth
-                  />
-                  <TextField
-                    select
-                    label="Gender"
-                    value={form.gender}
-                    onChange={(event) => handleFieldChange("gender", event.target.value)}
-                    fullWidth
-                  >
-                    <MenuItem value="">Select gender</MenuItem>
-                    {GENDER_OPTIONS.map((option) => (
-                      <MenuItem key={option} value={option}>
-                        {formatLabel(option)}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    select
-                    label="Status"
-                    value={form.status}
-                    onChange={(event) => handleFieldChange("status", event.target.value)}
-                    fullWidth
-                  >
-                    {TRAINER_STATUS_OPTIONS.map((option) => (
-                      <MenuItem key={option} value={option}>
-                        {formatLabel(option)}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Box>
-              </Stack>
-            </SectionCard>
-
-            <SectionCard title="Work Info" subtitle="Capture schedule, role, and capability details.">
-              <Stack spacing={2.25}>
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-                    gap: 2,
-                  }}
-                >
-                  <TextField
-                    select
-                    label="Trainer Type"
-                    value={form.trainerType}
-                    onChange={(event) => handleFieldChange("trainerType", event.target.value)}
-                    fullWidth
-                  >
-                    {TRAINER_TYPE_OPTIONS.map((option) => (
-                      <MenuItem key={option} value={option}>
-                        {formatLabel(option)}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    label="Experience (years)"
-                    type="number"
-                    value={form.experienceYears}
-                    onChange={(event) => handleFieldChange("experienceYears", event.target.value)}
-                    error={Boolean(formErrors.experienceYears)}
-                    helperText={formErrors.experienceYears}
-                    inputProps={{ min: 0 }}
-                    fullWidth
-                  />
-                  <TextField
-                    select
-                    label="Working Days"
-                    value={form.workingDays}
-                    onChange={(event) => handleFieldChange("workingDays", event.target.value)}
-                    SelectProps={{
-                      multiple: true,
-                      renderValue: (selected) => formatWorkingDays(selected),
-                    }}
-                    fullWidth
-                  >
-                    {WORKING_DAY_OPTIONS.map((option) => (
-                      <MenuItem key={option.value} value={option.value}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                      gap: 1.5,
-                    }}
-                  >
-                    <TextField
-                      label="Working Hours Start"
-                      type="time"
-                      value={form.workingHoursStart}
-                      onChange={(event) => handleFieldChange("workingHoursStart", event.target.value)}
-                      error={Boolean(formErrors.workingHoursStart)}
-                      helperText={formErrors.workingHoursStart}
-                      InputLabelProps={{ shrink: true }}
-                      fullWidth
-                    />
-                    <TextField
-                      label="Working Hours End"
-                      type="time"
-                      value={form.workingHoursEnd}
-                      onChange={(event) => handleFieldChange("workingHoursEnd", event.target.value)}
-                      error={Boolean(formErrors.workingHoursEnd)}
-                      helperText={formErrors.workingHoursEnd}
-                      InputLabelProps={{ shrink: true }}
-                      fullWidth
-                    />
-                  </Box>
-                </Box>
-
-                <Stack spacing={1.2}>
-                  <TextField
-                    label="Specialization"
-                    placeholder="Type a specialization and press Enter"
-                    value={form.specializationDraft}
-                    onChange={(event) => handleFieldChange("specializationDraft", event.target.value)}
-                    onKeyDown={handleSpecializationKeyDown}
-                    fullWidth
-                  />
-                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                    {form.specializations.map((item) => (
-                      <Chip key={item} label={item} onDelete={() => handleRemoveSpecialization(item)} />
-                    ))}
-                    <Button variant="outlined" size="small" onClick={handleAddSpecialization}>
-                      Add Specialization
-                    </Button>
-                  </Stack>
-                </Stack>
-              </Stack>
-            </SectionCard>
-
-            <SectionCard
-              title="Compensation"
-              subtitle="Enable this only when trainer payout tracking is required."
-            >
-              <Stack spacing={2.25}>
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={form.compensationEnabled}
-                      onChange={(event) => handleFieldChange("compensationEnabled", event.target.checked)}
-                    />
-                  }
-                  label="Enable payment model"
-                />
-
-                {form.compensationEnabled ? (
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-                      gap: 2,
-                    }}
-                  >
-                    <TextField
-                      select
-                      label="Payment Model"
-                      value={form.paymentModel}
-                      onChange={(event) => handleFieldChange("paymentModel", event.target.value)}
-                      error={Boolean(formErrors.paymentModel)}
-                      helperText={formErrors.paymentModel}
-                      fullWidth
-                    >
-                      {PAYMENT_MODEL_OPTIONS.map((option) => (
-                        <MenuItem key={option} value={option}>
-                          {formatLabel(option)}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-
-                    {form.paymentModel === "FIXED" ? (
-                      <TextField
-                        label="Fixed Amount"
-                        type="number"
-                        value={form.fixedAmount}
-                        onChange={(event) => handleFieldChange("fixedAmount", event.target.value)}
-                        error={Boolean(formErrors.fixedAmount)}
-                        helperText={formErrors.fixedAmount}
-                        inputProps={{ min: 0 }}
-                        fullWidth
-                      />
-                    ) : null}
-
-                    {form.paymentModel === "PER_SESSION" ? (
-                      <TextField
-                        label="Per Session Rate"
-                        type="number"
-                        value={form.perSessionRate}
-                        onChange={(event) => handleFieldChange("perSessionRate", event.target.value)}
-                        error={Boolean(formErrors.perSessionRate)}
-                        helperText={formErrors.perSessionRate}
-                        inputProps={{ min: 0 }}
-                        fullWidth
-                      />
-                    ) : null}
-
-                    {form.paymentModel === "COMMISSION" ? (
-                      <TextField
-                        label="Commission Percent"
-                        type="number"
-                        value={form.commissionPercent}
-                        onChange={(event) => handleFieldChange("commissionPercent", event.target.value)}
-                        error={Boolean(formErrors.commissionPercent)}
-                        helperText={formErrors.commissionPercent}
-                        inputProps={{ min: 0, max: 100 }}
-                        fullWidth
-                      />
-                    ) : null}
-                  </Box>
-                ) : (
-                  <Typography color="text.secondary">
-                    Compensation tracking is disabled for this trainer.
-                  </Typography>
-                )}
-              </Stack>
-            </SectionCard>
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={handleCloseForm} disabled={formBusy}>
-            Cancel
-          </Button>
-          <Button variant="contained" onClick={handleSubmit} disabled={formBusy}>
-            {formBusy
-              ? formMode === "edit"
-                ? "Saving..."
-                : "Creating..."
-              : formMode === "edit"
-                ? "Save Trainer"
-                : "Create Trainer"}
-          </Button>
-        </DialogActions>
-      </ResponsiveDialog>
-
-      <Drawer
-        anchor="right"
+      <TrainerDetailsDrawer
         open={detailOpen}
         onClose={handleCloseDetail}
-        PaperProps={{
-          sx: {
-            width: { xs: "100%", lg: 1240 },
-            maxWidth: "100%",
-            backgroundImage: "none",
-            display: "flex",
-            flexDirection: "column",
-          },
-        }}
-      >
-        <Box
-          sx={{
-            px: { xs: 2, sm: 3 },
-            py: 2.25,
-            borderBottom: `1px solid ${theme.palette.divider}`,
-            display: "flex",
-            alignItems: { xs: "flex-start", sm: "center" },
-            justifyContent: "space-between",
-            gap: 2,
-            flexWrap: "wrap",
-          }}
-        >
-          <Box>
-            <Typography variant="h5" fontWeight={700}>
-              Trainer Details
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Profile, work setup, and compensation snapshot.
-            </Typography>
-          </Box>
-
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            {detailTrainer ? (
-              <Button startIcon={<Edit />} onClick={() => handleOpenEdit(detailTrainer.id)}>
-                Edit
-              </Button>
-            ) : null}
-            <Button startIcon={<Close />} onClick={handleCloseDetail}>
-              Close
-            </Button>
-          </Stack>
-        </Box>
-
-        <Box sx={{ flex: 1, overflow: "auto", p: { xs: 2, sm: 3 } }}>
-          {detailLoading ? (
-            <Typography color="text.secondary">Loading trainer details...</Typography>
-          ) : detailError ? (
-            <Alert severity="error">{detailError}</Alert>
-          ) : detailTrainer ? (
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr", lg: "320px minmax(0, 1fr)" },
-                gap: 3,
-              }}
-            >
-              <Stack spacing={3} sx={{ alignSelf: "start", position: { lg: "sticky" }, top: { lg: 0 } }}>
-                <Paper
-                  sx={{
-                    p: 3,
-                    borderRadius: 5,
-                    background:
-                      "linear-gradient(180deg, rgba(25,118,210,0.14) 0%, rgba(25,118,210,0.02) 100%)",
-                  }}
-                >
-                  <Stack spacing={2.5}>
-                    <Stack direction="row" spacing={2} alignItems="center">
-                      <Avatar
-                        src={detailTrainer.photo || undefined}
-                        sx={{
-                          width: 72,
-                          height: 72,
-                          bgcolor: theme.palette.primary.main,
-                          color: theme.palette.primary.contrastText,
-                          fontWeight: 700,
-                          fontSize: "1.5rem",
-                        }}
-                      >
-                        {getTrainerInitials(detailTrainer.fullName)}
-                      </Avatar>
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="h4" fontWeight={800} sx={{ lineHeight: 1.05 }}>
-                          {detailTrainer.fullName || "-"}
-                        </Typography>
-                        <Typography variant="body1" color="text.secondary">
-                          {detailTrainer.phoneNumber || "-"}
-                        </Typography>
-                      </Box>
-                    </Stack>
-
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      <Chip
-                        label={formatLabel(detailTrainer.status)}
-                        color={getTrainerStatusColor(detailTrainer.status)}
-                      />
-                      <Chip label={formatLabel(detailTrainer.trainerType)} variant="outlined" />
-                    </Stack>
-
-                    <Box
-                      sx={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                        gap: 1.5,
-                      }}
-                    >
-                      <Paper variant="outlined" sx={{ p: 1.8, borderRadius: 3 }}>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                          Experience
-                        </Typography>
-                        <Typography variant="h6" fontWeight={800} sx={{ mt: 0.8 }}>
-                          {formatExperience(detailTrainer.experienceYears)}
-                        </Typography>
-                      </Paper>
-                      <Paper variant="outlined" sx={{ p: 1.8, borderRadius: 3 }}>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                          Working Days
-                        </Typography>
-                        <Typography variant="h6" fontWeight={800} sx={{ mt: 0.8 }}>
-                          {Array.isArray(detailTrainer.workingDays) ? detailTrainer.workingDays.length : 0}
-                        </Typography>
-                      </Paper>
-                      <Paper variant="outlined" sx={{ p: 1.8, borderRadius: 3 }}>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                          Working Hours
-                        </Typography>
-                        <Typography variant="h6" fontWeight={800} sx={{ mt: 0.8 }}>
-                          {formatTimeRange(detailTrainer.workingHoursStart, detailTrainer.workingHoursEnd)}
-                        </Typography>
-                      </Paper>
-                      <Paper variant="outlined" sx={{ p: 1.8, borderRadius: 3 }}>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                          Payment Model
-                        </Typography>
-                        <Typography variant="h6" fontWeight={800} sx={{ mt: 0.8 }}>
-                          {detailTrainer.compensationEnabled ? formatLabel(detailTrainer.paymentModel) : "-"}
-                        </Typography>
-                      </Paper>
-                    </Box>
-                  </Stack>
-                </Paper>
-
-                <Paper sx={{ p: 2.5, borderRadius: 4 }}>
-                  <Stack spacing={1.2}>
-                    <Button
-                      startIcon={detailTrainer.status === "ACTIVE" ? <PersonOff /> : <CheckCircleOutline />}
-                      variant={detailTrainer.status === "ACTIVE" ? "outlined" : "contained"}
-                      color={detailTrainer.status === "ACTIVE" ? "error" : "success"}
-                      disabled={rowActionBusyId === detailTrainer.id}
-                      onClick={() => handleToggleStatus(detailTrainer)}
-                    >
-                      {detailPrimaryActionLabel}
-                    </Button>
-                    <Button variant="outlined" startIcon={<Edit />} onClick={() => handleOpenEdit(detailTrainer.id)}>
-                      Edit Trainer
-                    </Button>
-                  </Stack>
-                </Paper>
-              </Stack>
-
-              <Stack spacing={3}>
-                <SectionCard title="Basic Info" subtitle="Identity and contact details.">
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-                      gap: 2.5,
-                    }}
-                  >
-                    <DetailItem label="Full Name" value={detailTrainer.fullName} />
-                    <DetailItem label="Phone Number" value={detailTrainer.phoneNumber} />
-                    <DetailItem label="WhatsApp Number" value={detailTrainer.whatsappNumber} subtleEmpty />
-                    <DetailItem label="Email" value={detailTrainer.email} subtleEmpty />
-                    <DetailItem label="Gender" value={formatLabel(detailTrainer.gender, "-")} subtleEmpty />
-                    <DetailItem label="Status" value={formatLabel(detailTrainer.status)} />
-                  </Box>
-                </SectionCard>
-
-                <SectionCard title="Work Info" subtitle="Role, skills, and schedule setup.">
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-                      gap: 2.5,
-                    }}
-                  >
-                    <DetailItem label="Trainer Type" value={formatLabel(detailTrainer.trainerType)} />
-                    <DetailItem label="Experience" value={formatExperience(detailTrainer.experienceYears)} subtleEmpty />
-                    <DetailItem label="Working Days" value={formatWorkingDays(detailTrainer.workingDays)} subtleEmpty />
-                    <DetailItem
-                      label="Working Hours"
-                      value={formatTimeRange(detailTrainer.workingHoursStart, detailTrainer.workingHoursEnd)}
-                      subtleEmpty
-                    />
-                    <Box sx={{ gridColumn: { xs: "auto", md: "1 / -1" } }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: 0.8, fontWeight: 700 }}>
-                        Specialization
-                      </Typography>
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-                        {Array.isArray(detailTrainer.specializations) && detailTrainer.specializations.length ? (
-                          detailTrainer.specializations.map((item) => (
-                            <Chip key={item} label={item} variant="outlined" />
-                          ))
-                        ) : (
-                          <Typography sx={{ fontSize: "1.05rem", fontWeight: 700, color: "text.secondary" }}>
-                            -
-                          </Typography>
-                        )}
-                      </Stack>
-                    </Box>
-                  </Box>
-                </SectionCard>
-
-                <SectionCard title="Compensation" subtitle="Conditional payout information.">
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-                      gap: 2.5,
-                    }}
-                  >
-                    <DetailItem
-                      label="Payment Model"
-                      value={detailTrainer.compensationEnabled ? formatLabel(detailTrainer.paymentModel) : "-"}
-                      subtleEmpty
-                    />
-                    <DetailItem
-                      label={resolvePaymentMetricLabel(detailTrainer.paymentModel)}
-                      value={resolvePaymentMetricValue(detailTrainer)}
-                      subtleEmpty
-                    />
-                  </Box>
-                </SectionCard>
-              </Stack>
-            </Box>
-          ) : null}
-        </Box>
-      </Drawer>
+        trainer={detailTrainer}
+        loading={detailLoading}
+        error={detailError}
+        onEdit={handleEditFromDetail}
+        onToggleStatus={handleToggleStatus}
+        actionBusy={Boolean(detailTrainer?.id) && rowActionBusyId === detailTrainer.id}
+      />
 
       <Snackbar
         open={snackbar.open}
-        autoHideDuration={3000}
+        autoHideDuration={3500}
         onClose={handleCloseSnackbar}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        anchorOrigin={{ vertical: "top", horizontal: "center" }}
+        sx={{ zIndex: (muiTheme) => muiTheme.zIndex.modal + 20, mt: 1 }}
       >
-        <Alert severity={snackbar.severity} onClose={handleCloseSnackbar} variant="filled">
+        <Alert severity={snackbar.severity} onClose={handleCloseSnackbar} variant="filled" sx={{ width: "100%" }}>
           {snackbar.message}
         </Alert>
       </Snackbar>
-    </Stack>
+    </>
   );
 }
 

@@ -36,6 +36,12 @@ export const API_ENDPOINTS = {
     byId: (id) => `/trainers/${id}`,
     status: (id) => `/trainers/${id}/status`,
   },
+  admins: {
+    list: "/admins",
+    create: "/admins",
+    byId: (id) => `/admins/${id}`,
+    status: (id) => `/admins/${id}/status`,
+  },
   payments: {
     list: "/payments",
     create: "/payments",

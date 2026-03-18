@@ -21,6 +21,7 @@ import BillingPolicyPage from "../pages/BillingPolicyPage";
 import GymProfilePage from "../pages/GymProfilePage";
 import ModulePlaceholderPage from "../pages/ModulePlaceholderPage";
 import TrainersPage from "../pages/TrainersPage";
+import AdminsPage from "../pages/AdminsPage";
 import NotFoundPage from "../pages/NotFoundPage";
 
 function AuthHomeRedirect() {
@@ -73,15 +74,7 @@ function AppRouter() {
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/reminders" element={<RemindersPage />} />
         <Route path="/trainers" element={<TrainersPage />} />
-        <Route
-          path="/admins"
-          element={
-            <ModulePlaceholderPage
-              title="Admins"
-              subtitle="Manage admin users and access controls once user management is implemented."
-            />
-          }
-        />
+        <Route path="/admins" element={<AdminsPage />} />
         <Route path="/gym-profile" element={<GymProfilePage />} />
         <Route path="/billing-policy" element={<BillingPolicyPage />} />
       </Route>
