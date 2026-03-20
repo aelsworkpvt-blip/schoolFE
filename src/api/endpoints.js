@@ -9,6 +9,17 @@ export const API_ENDPOINTS = {
   dashboard: {
     summary: "/reports/summary",
   },
+  leads: {
+    list: "/leads",
+    create: "/leads",
+    byId: (id) => `/leads/${id}`,
+    activities: (id) => `/leads/${id}/activities`,
+    markContacted: (id) => `/leads/${id}/mark-contacted`,
+    markLost: (id) => `/leads/${id}/mark-lost`,
+    convert: (id) => `/leads/${id}/convert-to-client`,
+    stats: "/leads/stats",
+    followUps: "/leads/follow-ups",
+  },
   clients: {
     list: "/clients",
     create: "/clients",
@@ -76,3 +87,11 @@ export const CLIENT_STATUSES = ["ACTIVE", "INACTIVE"];
 export const MEMBERSHIP_STATES = ["ACTIVE", "INACTIVE", "FROZEN", "RENEWAL_REQUIRED"];
 export const MEMBERSHIP_STATUSES = ["ACTIVE", "GRACE", "EXPIRED", "FROZEN", "BLOCKED"];
 export const ATTENDANCE_STATUSES = ["ACTIVE", "INACTIVE", "DORMANT"];
+export const LEAD_STATUSES = [
+  "NEW",
+  "CONTACTED",
+  "TRIAL_SCHEDULED",
+  "FOLLOW_UP_PENDING",
+  "CONVERTED",
+  "CLOSED_LOST",
+];

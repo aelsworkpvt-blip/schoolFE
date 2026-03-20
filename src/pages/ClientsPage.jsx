@@ -64,6 +64,7 @@ import {
   rejoinClient,
   renewClient,
 } from "../api/services/membershipService";
+import { useSearchParams } from "react-router-dom";
 
 const GENDER_OPTIONS = ["MALE", "FEMALE", "OTHER"];
 const DEFAULT_STATUS_POLICY = {
@@ -1714,6 +1715,7 @@ function MembershipActionDialog({
 function ClientsPage() {
   const theme = useTheme();
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const gymId = resolveGymId(user);
   const [searchInput, setSearchInput] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -2117,9 +2119,21 @@ function ClientsPage() {
         if (detailRequestRef.current === requestId) {
           setLoadingClientDetails(false);
           setLoadingPayments(false);
-        }
-      });
+      }
+    });
   };
+
+  useEffect(() => {
+    const requestedClientId = searchParams.get("clientId");
+    if (!requestedClientId) {
+      return;
+    }
+
+    openDetailDialog({ id: requestedClientId });
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.delete("clientId");
+    setSearchParams(nextSearchParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const handleSaveClient = async () => {
     setPageError("");

@@ -9,6 +9,7 @@ import SignupPage from "../pages/SignupPage";
 import ForgotPasswordPage from "../pages/ForgotPasswordPage";
 import ResetPasswordPage from "../pages/ResetPasswordPage";
 import DashboardPage from "../pages/DashboardPage";
+import LeadsPage from "../pages/LeadsPage";
 import ClientsPage from "../pages/ClientsPage";
 import ProgramsPage from "../pages/ProgramsPage";
 import PaymentsPage from "../pages/PaymentsPage";
@@ -19,7 +20,6 @@ import ReportsPage from "../pages/ReportsPage";
 import RemindersPage from "../pages/RemindersPage";
 import BillingPolicyPage from "../pages/BillingPolicyPage";
 import GymProfilePage from "../pages/GymProfilePage";
-import ModulePlaceholderPage from "../pages/ModulePlaceholderPage";
 import TrainersPage from "../pages/TrainersPage";
 import AdminsPage from "../pages/AdminsPage";
 import NotFoundPage from "../pages/NotFoundPage";
@@ -54,15 +54,7 @@ function AppRouter() {
       >
         <Route path="/" element={<AuthHomeRedirect />} />
         <Route path="/dashboard" element={<DashboardPage />} />
-        <Route
-          path="/leads"
-          element={
-            <ModulePlaceholderPage
-              title="Leads"
-              subtitle="Track potential member enquiries and follow-ups from the sales pipeline."
-            />
-          }
-        />
+        <Route path="/leads" element={<LeadsPage />} />
         <Route path="/clients" element={<ClientsPage />} />
         <Route path="/programs" element={<ProgramsPage />} />
         <Route path="/payments" element={<PaymentsPage />} />

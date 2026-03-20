@@ -28,6 +28,7 @@ export function extractList(payload) {
     "items",
     "records",
     "rows",
+    "leads",
     "clients",
     "programs",
     "payments",
@@ -36,6 +37,7 @@ export function extractList(payload) {
     "admins",
     "users",
     "staff",
+    "sources",
   ];
   for (const key of candidateKeys) {
     const value = getNested(payload, key);
